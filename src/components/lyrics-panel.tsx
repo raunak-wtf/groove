@@ -2,7 +2,7 @@
 
 import { X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { usePlayer } from "@/components/providers";
+import { usePlayer, usePosition } from "@/components/providers";
 import { activeLineIndex, parseLyrics, type LyricLine } from "@/lib/lrc";
 import { getLyrics, peekLyrics } from "@/lib/lyrics-cache";
 import { cn } from "@/lib/utils";
@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
  *
  *  • Synced (LRC): lines light up as the song plays; the active line scales
  *    up with a soft glow, past lines dim. Auto-scroll keeps it centered;
- *    manual scrolling wins for a few seconds. Tap a line to seek there.
+ *    scrolling pauses following until resumed. Tap a line to seek there.
  *  • Plain: centered static text.
  *  • None: a quiet hint (the server fetches from LRCLIB on first ask).
  *  • Results are cached client-side (lyrics-cache) — reopening never
@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
  */
 export function LyricsPanel({ onClose }: { onClose: () => void }) {
   const player = usePlayer();
+  const position = usePosition();
   const song = player.current;
 
   const [state, setState] = useState<"loading" | "ready" | "none">("loading");
@@ -28,7 +29,7 @@ export function LyricsPanel({ onClose }: { onClose: () => void }) {
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const activeRef = useRef<HTMLButtonElement | null>(null);
-  const manualScrollUntilRef = useRef(0);
+  const [following, setFollowing] = useState(true);
 
   // lyrics are prefetched with the song — cached opens render instantly
   useEffect(() => {
@@ -59,34 +60,35 @@ export function LyricsPanel({ onClose }: { onClose: () => void }) {
     };
   }, [song?.id]);
 
-  const lines: LyricLine[] = useMemo(
-    () => (raw ? parseLyrics(raw, synced) : []),
-    [raw, synced],
-  );
+  const lines: LyricLine[] = useMemo(() => (raw ? parseLyrics(raw, synced) : []), [raw, synced]);
 
   const active = useMemo(
-    () => (synced && state === "ready" ? activeLineIndex(lines, player.position) : -1),
-    [lines, player.position, synced, state],
+    () => (synced && state === "ready" ? activeLineIndex(lines, position) : -1),
+    [lines, position, synced, state],
   );
 
+  useEffect(() => {
+    setFollowing(true);
+    scrollRef.current?.scrollTo(0, 0);
+  }, [song?.id]);
   // keep the active line centered unless the user scrolled recently
   useEffect(() => {
     if (active < 0 || !synced) return;
-    if (Date.now() < manualScrollUntilRef.current) return;
+    if (!following) return;
     const el = activeRef.current;
     const box = scrollRef.current;
     if (el && box) {
       box.scrollTo({
         top: el.offsetTop - box.clientHeight / 2 + el.clientHeight / 2,
-        behavior: "smooth",
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
       });
     }
-  }, [active, synced]);
+  }, [active, synced, following]);
 
   if (!song) return null;
 
   return (
-    <div className="fixed inset-0 z-[60] flex flex-col animate-[lyrics-in_.35s_ease] bg-panel/95 backdrop-blur">
+    <div className="lyrics-screen fixed inset-x-0 top-0 z-[60] flex flex-col animate-[lyrics-in_.35s_ease] bg-panel/95 backdrop-blur">
       {/* header */}
       <div className="mx-auto flex w-full max-w-screen-2xl items-center justify-between px-4 py-4">
         <div className="min-w-0">
@@ -111,6 +113,14 @@ export function LyricsPanel({ onClose }: { onClose: () => void }) {
         </button>
       </div>
 
+      {synced && !following && state === "ready" && (
+        <button
+          className="absolute bottom-4 left-1/2 z-10 -translate-x-1/2 rounded-full bg-cream px-5 py-3 font-bold text-ink"
+          onClick={() => setFollowing(true)}
+        >
+          Follow lyrics
+        </button>
+      )}
       {/* body */}
       {state === "loading" && (
         <div className="flex flex-1 items-center justify-center text-sm text-midgrey">
@@ -130,9 +140,9 @@ export function LyricsPanel({ onClose }: { onClose: () => void }) {
       {state === "ready" && (
         <div
           ref={scrollRef}
-          onWheel={() => (manualScrollUntilRef.current = Date.now() + 4000)}
-          onTouchMove={() => (manualScrollUntilRef.current = Date.now() + 4000)}
-          className="flex-1 overflow-y-auto px-6 pb-[35vh] pt-[20vh] [mask-image:linear-gradient(to_bottom,transparent,black_12%,black_88%,transparent)]"
+          onWheel={() => setFollowing(false)}
+          onTouchMove={() => setFollowing(false)}
+          className="relative min-h-0 flex-1 overflow-y-auto px-6 pb-[35vh] pt-[20vh] [mask-image:linear-gradient(to_bottom,transparent,black_12%,black_88%,transparent)]"
         >
           <div className={cn("mx-auto max-w-2xl", !synced && "py-[10vh]")}>
             {lines.map((line, i) => {
@@ -144,22 +154,23 @@ export function LyricsPanel({ onClose }: { onClose: () => void }) {
                   ref={isActive ? activeRef : undefined}
                   type="button"
                   disabled={!synced || line.time == null}
-                  onClick={() => line.time != null && player.seek(line.time)}
-                  style={
-                    isActive
-                      ? { textShadow: "0 0 24px rgba(248,230,188,0.35)" }
-                      : undefined
-                  }
+                  onClick={() => {
+                    if (line.time != null) {
+                      player.seek(line.time);
+                      setFollowing(true);
+                    }
+                  }}
+                  style={isActive ? { textShadow: "0 0 24px rgba(248,230,188,0.35)" } : undefined}
                   className={cn(
-                    "block origin-left will-change-transform",
+                    "block w-full origin-left text-left",
                     "text-2xl font-semibold leading-relaxed",
                     synced ? "cursor-pointer py-1.5" : "cursor-default py-0.5",
                     "transition-[transform,color,opacity,text-shadow] duration-500 ease-out",
                     isActive
-                      ? "scale-[1.07] text-cream"
+                      ? "scale-[1.035] text-cream"
                       : isPast
-                        ? "scale-100 text-softwhite/20"
-                        : "scale-100 text-softwhite/45",
+                        ? "scale-100 text-softwhite/50"
+                        : "scale-100 text-softwhite/75",
                     synced && !isActive && "hover:text-softwhite/80",
                   )}
                 >

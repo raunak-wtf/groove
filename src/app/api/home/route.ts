@@ -1,3 +1,4 @@
+import { signals } from "@/lib/signals";
 import type { NextRequest } from "next/server";
 import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
@@ -13,12 +14,8 @@ import {
   listSongsShared,
   recentPlaysRaw,
 } from "@/lib/queries";
-import {
-  getUserWithProfile,
-  onboardingState,
-  recommendWithProfile,
-  tasteSummaryFromProfile,
-} from "@/lib/taste";
+import { getUserWithProfile, onboardingState, featuresFor, tasteSummaryFromProfile } from "@/lib/taste";
+import { rankMusic } from "@/lib/music-rank";
 import type { SongDTO } from "@/lib/types";
 
 /**
@@ -66,9 +63,11 @@ export async function GET(req: NextRequest) {
         ...candidates.map((s) => s.id),
       ]),
     ];
-    const [likedSet, feats] = await Promise.all([
+    const [likedSet, feats, features, taste,feedback] = await Promise.all([
       likedSongIds(uid, allIds),
       featuredForSongs(recentPlays.map((s) => s.id)),
+      featuresFor(candidates),
+      tasteSummaryFromProfile(profile),signals(uid),
     ]);
 
     const stamp = (s: SongDTO): SongDTO => ({
@@ -76,16 +75,53 @@ export async function GET(req: NextRequest) {
       liked: likedSet.has(s.id),
       artists: [
         s.artists[0],
-        ...(feats.get(s.id)?.filter((f) => f.id !== s.artists[0].id).map((f) => ({ ...f, role: "featured" as const })) ?? []),
+        ...(feats
+          .get(s.id)
+          ?.filter((f) => f.id !== s.artists[0].id)
+          .map((f) => ({ ...f, role: "featured" as const })) ?? []),
       ].filter(Boolean),
     });
 
-    // recommendations use the same shared candidates + bulk likes — no extra queries
-    const forYou = await recommendFromCandidates(uid, profile, ob, 10, [], candidates, likedSet);
-
-    const taste = await tasteSummaryFromProfile(profile);
-
+    const library = candidates.map((s) => ({ ...s, liked: likedSet.has(s.id) }));
+    const recent = recentPlays.slice(0, 3);
+    const forYou = rankMusic(
+      library,
+      {...profile,feedback},
+      ob,
+      features,
+      10,
+      recent.map((s) => s.id),
+      recent,
+    );
+    const radio = recent.length
+      ? rankMusic(
+          library,
+          {...profile,feedback},
+          ob,
+          features,
+          8,
+          [...recent.map((s) => s.id), ...forYou.map((s) => s.id)],
+          recent.slice(0, 1),
+        )
+      : [];
+    const discover = rankMusic(
+      library.filter((s) => !s.liked && !profile.playCounts[s.id]),
+      {...profile,feedback},
+      ob,
+      features,
+      10,
+      [...recent.map((s) => s.id), ...forYou.map((s) => s.id), ...radio.map((s) => s.id)],
+      [],
+    );
+    const onRepeat=library.filter(s=>profile.playCounts[s.id]&&!feedback[s.id]?.hidden).sort((a,b)=>profile.playCounts[b.id]-profile.playCounts[a.id]).slice(0,12);
+    const radar=library.filter(s=>followingArtists.some(a=>a.id===s.primaryArtist.id)&&!feedback[s.id]?.hidden).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,10);
+    const hour=Number(req.nextUrl.searchParams.get("hour")??12);
+    const energy=(s:SongDTO)=>features.sound[s.audioFileId]?.[0]??-3;
+    const mood=library.filter(s=>features.sound[s.audioFileId]&&!feedback[s.id]?.hidden).sort((a,b)=>(energy(b)-energy(a))*(hour<7||hour>20?-1:1)).slice(0,12);
     return ok({
+      mood,onRepeat,radar,
+      radio,
+      discover,
       trending: trendingCore.map(stamp),
       newReleases: newCore.map(stamp),
       recentPlays: recentPlays.map(stamp),
@@ -93,77 +129,7 @@ export async function GET(req: NextRequest) {
       forYou,
       taste,
       onboarding: ob,
-      discoverArtists: ob.active
-        ? await discoverArtistsByRegion(country ?? headerCountry, uid, 10)
-        : [],
+      discoverArtists: ob.active ? await discoverArtistsByRegion(country ?? headerCountry, uid, 10) : [],
     });
   });
-}
-
-/** Score + sample from pre-fetched candidates (no extra DB work). */
-async function recommendFromCandidates(
-  userId: string,
-  profile: import("@/lib/taste").TasteProfile,
-  ob: import("@/lib/taste").OnboardingState,
-  limit: number,
-  excludeIds: string[],
-  candidates: SongDTO[],
-  likedSet: Set<string>,
-): Promise<SongDTO[]> {
-  const excl = new Set(excludeIds);
-  const playCounts = profile.playCounts ?? {};
-  const scored = candidates
-    .filter((s) => !excl.has(s.id))
-    .map((s) => {
-      let score = 1;
-      const taste = profile.signals.likes + profile.signals.plays + profile.signals.follows > 0;
-      if (taste) {
-        const personal =
-          3 * (profile.genres[s.genre] ?? 0) +
-          3 * (profile.artists[s.primaryArtist.id] ?? 0) +
-          (s.artists.length > 0
-            ? s.artists.reduce((a, x) => a + (profile.artists[x.id] ?? 0), 0) / s.artists.length
-            : 0);
-        score += ob.ramp * personal;
-      }
-      if (ob.country && s.primaryArtist.country && s.primaryArtist.country === ob.country) {
-        score += ob.active ? 2.5 : 0.5;
-      }
-      score += 0.3 * Math.log10(1 + s.plays);
-      const mine = playCounts[s.id] ?? 0;
-      if (mine >= 3) score *= 0.35;
-      else if (mine > 0) score *= 0.7;
-      return { song: { ...s, liked: likedSet.has(s.id) }, score: Math.max(0.01, score) };
-    });
-
-  // weighted sampling without replacement, max 2 per artist upfront
-  const PER_ARTIST = 2;
-  const artistCount: Record<string, number> = {};
-  const avail = [...scored];
-  const deferred: typeof scored = [];
-  const picked: typeof scored = [];
-  while (picked.length < limit && avail.length > 0) {
-    const total = avail.reduce((a, x) => a + x.score, 0);
-    let r = Math.random() * total;
-    let idx = 0;
-    for (; idx < avail.length; idx++) {
-      r -= avail[idx].score;
-      if (r <= 0) break;
-    }
-    idx = Math.min(idx, avail.length - 1);
-    const item = avail.splice(idx, 1)[0];
-    const aid = item.song.primaryArtist.id;
-    if ((artistCount[aid] ?? 0) >= PER_ARTIST) {
-      deferred.push(item);
-      continue;
-    }
-    artistCount[aid] = (artistCount[aid] ?? 0) + 1;
-    picked.push(item);
-  }
-  const fillPool = [...deferred, ...avail].sort((a, b) => b.score - a.score);
-  for (const rest of fillPool) {
-    if (picked.length >= limit) break;
-    picked.push(rest);
-  }
-  return picked.map((p) => p.song);
 }

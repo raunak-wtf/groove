@@ -20,7 +20,8 @@ export async function GET(req: NextRequest) {
       .filter((s) => UUID_RE.test(s))
       .slice(0, 100);
 
-    const { songs, profile } = await recommendSongs(session.user.id, limit, exclude);
+    const seed = url.searchParams.get("seed") ?? "";
+    const { songs, profile } = await recommendSongs(session.user.id, limit, exclude, UUID_RE.test(seed) ? seed : undefined);
     return ok({
       songs,
       taste: {

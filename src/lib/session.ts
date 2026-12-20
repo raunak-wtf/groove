@@ -1,27 +1,10 @@
 import type { NextRequest } from "next/server";
 import { auth, isAdmin, isEditor, isSuperAdmin, isUserViewer, isViewer, type Session } from "@/lib/auth";
-import { cached } from "@/lib/server-cache";
 
-/** Session token from cookie (web) or Authorization header (mobile). */
-function sessionToken(req: NextRequest): string | null {
-  const authz = req.headers.get("authorization");
-  if (authz?.startsWith("Bearer ")) return authz.slice(7);
-  const cookie = req.headers.get("cookie") ?? "";
-  const m = /better-auth\.session_token=([^;]+)/.exec(cookie);
-  return m?.[1] ?? null;
-}
 
-const SESSION_TTL_MS = 30 * 1000; // short window — revocation (sign-out) lands within 30s
-
-/** Get the session from an API request (works with cookies AND bearer tokens).
- *  Resolved sessions are cached briefly by token — the auth check otherwise
- *  costs 2-3 serial DB roundtrips on every single API call. */
+// Let Better Auth validate revocation before accessing private account data.
 export async function getApiSession(req: NextRequest): Promise<Session | null> {
-  const token = sessionToken(req);
-  if (!token) return auth.api.getSession({ headers: req.headers });
-  return cached(`session:${token}`, SESSION_TTL_MS, () =>
-    auth.api.getSession({ headers: req.headers }),
-  );
+  return auth.api.getSession({ headers: req.headers });
 }
 
 export class ApiError extends Error {

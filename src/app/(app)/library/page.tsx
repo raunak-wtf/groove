@@ -5,6 +5,7 @@ import { Heart, Library as LibraryIcon, Link2 } from "lucide-react";
 import Link from "next/link";
 import { api } from "@/lib/client";
 import { useFeedVersion } from "@/hooks/use-feed";
+import { Playlists } from "@/components/playlists";
 import { SongRow } from "@/components/song-row";
 import { ArtistCard } from "@/components/artist-card";
 import { Rail } from "@/components/section";
@@ -23,7 +24,9 @@ export default function LibraryPage() {
   const { refreshKey } = useFeedVersion();
 
   useEffect(() => {
-    api<LibraryData>("/api/library").then(setData).catch(() => {});
+    api<LibraryData>("/api/library")
+      .then(setData)
+      .catch(() => {});
   }, [refreshKey]);
 
   if (!data) return <SkeletonRowList count={8} />;
@@ -32,6 +35,7 @@ export default function LibraryPage() {
     <div className="space-y-10">
       <h1 className="text-3xl font-extrabold tracking-tight">Your library</h1>
 
+      <Playlists />
       {/* Liked songs */}
       <section className="space-y-3">
         <h2 className="flex items-center gap-2 text-lg font-bold">
@@ -40,8 +44,17 @@ export default function LibraryPage() {
         </h2>
         {data.likedSongs.length > 0 ? (
           <div>
-            {data.likedSongs.slice(0, 10).map((s, i) => (
-              <SongRow key={s.id} song={s} queue={data.likedSongs} index={i} />
+            {data.likedSongs.map((s, i) => (
+              <SongRow
+                key={s.id}
+                song={s}
+                queue={data.likedSongs}
+                index={i}
+                onLike={(track) => {
+                  if (!track.liked)
+                    setData({ ...data, likedSongs: data.likedSongs.filter((x) => x.id !== track.id) });
+                }}
+              />
             ))}
           </div>
         ) : (

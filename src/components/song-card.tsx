@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { Pause, Play } from "lucide-react";
 import { usePlayer } from "@/components/providers";
+import { SongContextMenu } from "./song-context-menu";
 import { Artwork } from "@/components/artwork";
 import { cn, formatDuration } from "@/lib/utils";
+import { armWarmup, cancelWarmup } from "@/lib/media-cache";
 import { prefetchSong } from "@/lib/song-cache";
-import { prefetchAudio } from "@/lib/media-cache";
 import type { SongDTO } from "@/lib/types";
 
 /** Grid card for a track/section rail. */
@@ -18,9 +19,10 @@ export function SongCard({ song, queue }: { song: SongDTO; queue?: SongDTO[] }) 
   return (
     <div
       className="group relative w-36 shrink-0 sm:w-44"
+      onMouseLeave={cancelWarmup}
       onMouseEnter={() => {
+        armWarmup(song.audioFileId);
         prefetchSong(song.id);
-        prefetchAudio(song.audioFileId);
       }}
     >
       <div className="relative">
@@ -31,7 +33,9 @@ export function SongCard({ song, queue }: { song: SongDTO; queue?: SongDTO[] }) 
           aria-label={isPlayingThis ? `Pause ${song.title}` : `Play ${song.title}`}
           className={cn(
             "absolute right-2 bottom-2 flex h-11 w-11 items-center justify-center rounded-full bg-cream text-ink shadow-lg transition-all hover:scale-105",
-            isPlayingThis ? "opacity-100" : "opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0",
+            isPlayingThis
+              ? "opacity-100"
+              : "md:opacity-0 md:translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 focus-visible:opacity-100",
           )}
         >
           {isPlayingThis ? (
@@ -41,9 +45,12 @@ export function SongCard({ song, queue }: { song: SongDTO; queue?: SongDTO[] }) 
           )}
         </button>
       </div>
-      <Link href={`/track/${song.id}`} className="mt-2 block truncate font-semibold hover:underline">
-        {song.title}
-      </Link>
+      <div className="flex items-center justify-between gap-1">
+        <Link href={`/track/${song.id}`} className="min-w-0 truncate font-semibold hover:underline">
+          {song.title}
+        </Link>
+        <SongContextMenu song={song} />
+      </div>
       <Link
         href={`/artists/${song.primaryArtist.id}`}
         className="mt-0.5 block truncate text-sm text-midgrey hover:text-cream hover:underline"

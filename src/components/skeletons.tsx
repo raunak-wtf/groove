@@ -36,7 +36,7 @@ export function Spinner({ className }: { className?: string }) {
   return (
     <span
       className={cn(
-        "inline-block size-5 animate-spin rounded-full border-2 border-softwhite/25 border-t-cream",
+        "loading-flower inline-block size-5",
         className,
       )}
       role="status"

@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import {
-  AudioLines,
+  ListMusic,
+  ChevronDown,
   Captions,
   Heart,
   Infinity as InfinityIcon,
@@ -15,24 +17,48 @@ import {
   Pause,
   Play,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { Artwork } from "@/components/artwork";
-import { LyricsPanel } from "@/components/lyrics-panel";
+import dynamic from "next/dynamic";
+const LyricsPanel = dynamic(() => import("./lyrics-panel").then((m) => m.LyricsPanel));
+const QueuePanel = dynamic(() => import("./queue-panel").then((m) => m.QueuePanel));
 import { usePlayer, useToast } from "@/components/providers";
 import { api } from "@/lib/client";
-import { cn, formatDuration } from "@/lib/utils";
+import {SoundControls} from "./sound-controls";
+import { SlidersHorizontal } from "lucide-react";
+import { SeekBar } from "./seek-bar";
+import { Spinner } from "./skeletons";
+import { Spotlight } from "./spotlight";
+import { cn } from "@/lib/utils";
 
 /** Global bottom player bar — works in normal and Jam mode. */
 export function PlayerBar() {
   const player = usePlayer();
   const { toast } = useToast();
-  const [dragging, setDragging] = useState<number | null>(null);
+  const [panel, setPanel] = useState<"queue" | "playing" | "sound" | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (panel === "playing"||panel==="sound") dialog.current?.showModal();
+    else dialog.current?.close();
+  }, [panel]);
   const [showLyrics, setShowLyrics] = useState(false);
 
+  useEffect(() => {
+    const dismiss = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented) {
+        setShowLyrics(false);
+        setPanel(null);
+      }
+    };
+    window.addEventListener("keydown", dismiss);
+    return () => window.removeEventListener("keydown", dismiss);
+  }, []);
+  const path = usePathname();
+  useEffect(() => {
+    setShowLyrics(false);
+    setPanel(null);
+  }, [path]);
   const song = player.current;
-  const position = dragging ?? player.position;
-  const duration = player.duration || song?.durationSec || 0;
-
   // like state for the current song
   const [liked, setLiked] = useState(false);
   useEffect(() => {
@@ -54,46 +80,61 @@ export function PlayerBar() {
     }
   };
 
+  const touch=useRef<{x:number;y:number}|null>(null);
+  if (!song) return null;
   return (
-    <div className="fixed inset-x-0 bottom-0 z-50 border-t border-ink/60 bg-panel">
+    <div className="player-dock" onTouchStart={e=>{
+      const item=e.touches[0];
+      touch.current=e.touches.length!==1||(e.target as HTMLElement).closest("input,.queue-panel,.lyrics-screen,.sound-sheet")?null:{x:item.clientX,y:item.clientY};
+    }} onTouchEnd={e=>{
+      const start=touch.current;touch.current=null;
+      if(!start)return;
+      const x=e.changedTouches[0].clientX-start.x,y=e.changedTouches[0].clientY-start.y;
+      if(Math.max(Math.abs(x),Math.abs(y))<65)return;
+      if(Math.abs(y)>Math.abs(x)){setPanel(y<0?"playing":null);}
+      else if(!player.jam){if(x<0)player.next();else player.prev();}
+      if(player.sound.haptics)navigator.vibrate?.(12);
+    }}>
       <div className="mx-auto flex max-w-screen-2xl items-center gap-3 px-3 py-2.5 sm:gap-4 sm:px-4">
         {/* Track info */}
-        <div className="flex min-w-0 flex-1 items-center gap-3 sm:w-64 sm:flex-none">
-          {song ? (
-            <>
-              <Artwork fileId={song.coverFileId} alt={song.title} className="h-11 w-11" rounded="rounded-lg" />
-              <div className="min-w-0">
-                <Link href={`/artists/${song.primaryArtist.id}`} className="block truncate text-sm font-semibold hover:underline">
-                  {song.title}
-                </Link>
-                <div className="truncate text-xs text-midgrey">
-                  {song.primaryArtist.name}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={toggleLike}
-                aria-label={liked ? "Unlike" : "Like"}
-                className={cn(
-                  "ml-1 shrink-0 rounded-full p-1.5",
-                  liked ? "text-cream" : "text-midgrey hover:text-softwhite",
-                )}
-              >
-                <Heart className="h-4 w-4" fill={liked ? "currentColor" : "none"} />
-              </button>
-            </>
-          ) : (
-            <div className="flex items-center gap-2 text-sm text-midgrey">
-              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-ctlgrey/50">
-                <AudioLines className="h-4 w-4" />
-              </span>
-              <span className="hidden sm:block">Pick a track to start</span>
-            </div>
-          )}
+        <div className="flex min-w-0 flex-1 items-center gap-3 lg:w-64 lg:flex-none">
+          <button aria-label="Open now playing" onClick={() => setPanel("playing")} className="shrink-0">
+            <Artwork
+              fileId={song.coverFileId}
+              alt={song.title}
+              className="h-11 w-11"
+              rounded="rounded-xl"
+            />
+          </button>
+          <div className="min-w-0">
+            <button
+              onClick={() => setPanel("playing")}
+              className="block max-w-full truncate text-sm font-semibold hover:underline"
+            >
+              {song.title}
+            </button>
+            <Link
+              href={`/artists/${song.primaryArtist.id}`}
+              className="block truncate text-xs text-midgrey"
+            >
+              {song.primaryArtist.name}
+            </Link>
+          </div>
+          <button
+            type="button"
+            onClick={toggleLike}
+            aria-label={liked ? "Unlike" : "Like"}
+            className={cn(
+              "ml-1 shrink-0 rounded-full p-1.5",
+              liked ? "text-cream" : "text-midgrey hover:text-softwhite",
+            )}
+          >
+            <Heart className="h-4 w-4" fill={liked ? "currentColor" : "none"} />
+          </button>
         </div>
 
         {/* Controls + progress */}
-        <div className="flex flex-1 flex-col items-center gap-1">
+        <div className="flex flex-col items-center gap-1 md:flex-1">
           <div className="flex items-center gap-2 sm:gap-4">
             <button
               type="button"
@@ -110,7 +151,9 @@ export function PlayerBar() {
               aria-label={player.isPlaying ? "Pause" : "Play"}
               className="flex h-10 w-10 items-center justify-center rounded-full bg-cream text-ink transition-transform hover:scale-105"
             >
-              {player.isPlaying ? (
+              {player.buffering ? (
+                <Spinner />
+              ) : player.isPlaying ? (
                 <Pause className="h-5 w-5" fill="currentColor" />
               ) : (
                 <Play className="ml-0.5 h-5 w-5" fill="currentColor" />
@@ -126,39 +169,29 @@ export function PlayerBar() {
               <SkipForward className="h-5 w-5" fill="currentColor" />
             </button>
           </div>
-          <div className="hidden w-full max-w-xl items-center gap-2 sm:flex">
-            <span className="w-10 text-right text-[11px] text-midgrey tabular-nums">
-              {formatDuration(position)}
-            </span>
-            <input
-              type="range"
-              min={0}
-              max={duration || 1}
-              step={0.5}
-              value={position}
-              aria-label="Seek"
-              onChange={(e) => setDragging(Number(e.target.value))}
-              onPointerUp={() => {
-                if (dragging != null) player.seek(dragging);
-                setDragging(null);
-              }}
-              onKeyUp={() => {
-                if (dragging != null) player.seek(dragging);
-                setDragging(null);
-              }}
-              className="w-full"
-            />
-            <span className="w-10 text-[11px] text-midgrey tabular-nums">
-              {formatDuration(duration)}
-            </span>
-          </div>
+          <SeekBar key={song.id} />
         </div>
 
         {/* Right side: lyrics, autoplay, jam status + volume */}
-        <div className="flex items-center justify-end gap-2 sm:w-64">
+        <div className="dock-tools flex items-center justify-end gap-2 lg:w-64">
+          <button
+            className="p-1.5"
+            aria-label="Queue"
+            aria-expanded={panel === "queue"}
+            onClick={() => {
+              setShowLyrics(false);
+              setPanel(panel === "queue" ? null : "queue");
+            }}
+          >
+            <ListMusic size={20} />
+          </button>
           <button
             type="button"
-            onClick={() => setShowLyrics(true)}
+            aria-expanded={showLyrics}
+            onClick={() => {
+              setPanel(null);
+              setShowLyrics(!showLyrics);
+            }}
             aria-label="Show lyrics"
             disabled={!song}
             className={cn(
@@ -193,7 +226,11 @@ export function PlayerBar() {
                   : "Listening in a jam — the host controls playback"
               }
             >
-              {player.jam.isHost ? <Radio className="h-3.5 w-3.5" /> : <AudioLines className="h-3.5 w-3.5" />}
+              {player.jam.isHost ? (
+                <Radio className="h-3.5 w-3.5" />
+              ) : (
+                <ListMusic className="h-3.5 w-3.5" />
+              )}
               <span className="hidden max-w-24 truncate sm:block">{player.jam.name}</span>
               <span className="h-1.5 w-1.5 rounded-full bg-cream groove-pulse" />
             </span>
@@ -227,13 +264,31 @@ export function PlayerBar() {
 
       {showLyrics && <LyricsPanel onClose={() => setShowLyrics(false)} />}
 
-      {/* Mobile progress line */}
-      <div className="h-1 w-full bg-softwhite/10 sm:hidden">
-        <div
-          className="h-full bg-cream transition-[width] duration-200"
-          style={{ width: duration ? `${(position / duration) * 100}%` : "0%" }}
-        />
-      </div>
+      {panel === "queue" && <QueuePanel close={() => setPanel(null)} />}
+      <dialog ref={dialog} className="player-dialog" onCancel={() => setPanel(null)}>
+        <button
+          className="absolute top-4 right-4 z-10 rounded-full bg-panel/30 p-2"
+          aria-label="Close"
+          onClick={() => setPanel(null)}
+        >
+          <ChevronDown />
+        </button>
+        {panel==="sound"&&<div className="sound-sheet pt-10"><SoundControls/><button className="chip m-4" onClick={()=>setPanel("playing")}>Back to track</button></div>}
+        {panel==="playing"&&<button className="absolute left-4 top-4 z-10 rounded-full bg-panel/40 p-2" aria-label="Sound settings" onClick={()=>setPanel("sound")}><SlidersHorizontal/></button>}
+        {panel === "playing" && (
+          <Spotlight
+            tracks={player.queue}
+            openQueue={() => {
+              setShowLyrics(false);
+              setPanel("queue");
+            }}
+            lyrics={() => {
+              setPanel(null);
+              setShowLyrics(true);
+            }}
+          />
+        )}
+      </dialog>
     </div>
   );
 }

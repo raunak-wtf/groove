@@ -629,6 +629,7 @@ export async function searchAll(q: string, currentUserId?: string | null) {
     return or(
       ilike(songs.title, like),
       ilike(songs.description, like),
+      ilike(songs.lyrics,like),
       ilike(songs.genre, like),
       // ANY credited artist — primary or featured
       exists(
@@ -660,7 +661,16 @@ export async function searchAll(q: string, currentUserId?: string | null) {
         .where(and(...terms.map(matchesSomewhere)))
         .orderBy(desc(sql`(${titleScore})`), desc(songs.plays))
         .limit(25);
-      if (rows.length > 0 || terms.length === 1) return rows;
+      if (rows.length > 0) return rows;
+      if(q.trim().length>=4){
+        const fuzzy=await db.$client<{id:string;score:number}[]>`
+          select s.id,greatest(similarity(s.title,${q}),similarity(a.name,${q})) score
+          from songs s left join artists a on s.primary_artist_id=a.id
+          where s.title % ${q} or a.name % ${q}
+          order by score desc,s.plays desc limit 15`.catch(()=>[]);
+        if(fuzzy.length)return fuzzy;
+      }
+      if(terms.length===1)return rows;
 
       // fallback ("did you mean"): any term matches, ranked by how many do —
       // "shafqat tere naina" still surfaces Tere Naina at the top
@@ -696,7 +706,7 @@ export async function searchAll(q: string, currentUserId?: string | null) {
 }
 
 /** Hydrate full SongDTOs preserving the given (relevance) order. */
-async function listSongsByIds(ids: string[], currentUserId?: string | null): Promise<SongDTO[]> {
+export async function listSongsByIds(ids: string[], currentUserId?: string | null): Promise<SongDTO[]> {
   if (ids.length === 0) return [];
   const { rows } = await listSongs({ ids, limit: ids.length, currentUserId });
   const byId = new Map(rows.map((r) => [r.id, r]));

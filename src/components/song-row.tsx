@@ -2,14 +2,14 @@
 
 import { Heart, Pause, Play } from "lucide-react";
 import Link from "next/link";
-import { usePlayer } from "@/components/providers";
+import { usePlayer, useToast } from "@/components/providers";
 import { Artwork } from "@/components/artwork";
 import { SongContextMenu } from "@/components/song-context-menu";
 import { cn, formatCount, formatDuration } from "@/lib/utils";
 import type { SongDTO } from "@/lib/types";
 import { api } from "@/lib/client";
+import { armWarmup, cancelWarmup } from "@/lib/media-cache";
 import { prefetchSong } from "@/lib/song-cache";
-import { prefetchAudio } from "@/lib/media-cache";
 import { useState } from "react";
 
 /** One track row in a list — click to play, heart to like. */
@@ -33,6 +33,7 @@ export function SongRow({
   onSongRemoved?: () => void;
 }) {
   const player = usePlayer();
+  const { toast } = useToast();
   const [liking, setLiking] = useState(false);
   const isCurrent = player.current?.id === song.id;
   const isPlayingThis = isCurrent && player.isPlaying;
@@ -49,6 +50,8 @@ export function SongRow({
         song.liked = true;
       }
       onLike?.(song);
+    } catch {
+      toast("Couldn’t update liked songs.", "error");
     } finally {
       setLiking(false);
     }
@@ -60,9 +63,10 @@ export function SongRow({
         "group flex items-center gap-3 rounded-2xl px-2 py-2 transition-colors hover:bg-softwhite/5",
         isCurrent && "bg-softwhite/8",
       )}
+      onMouseLeave={cancelWarmup}
       onMouseEnter={() => {
+        armWarmup(song.audioFileId);
         prefetchSong(song.id);
-        prefetchAudio(song.audioFileId);
       }}
     >
       <button
@@ -71,7 +75,12 @@ export function SongRow({
         className="relative shrink-0 cursor-pointer"
         aria-label={isPlayingThis ? `Pause ${song.title}` : `Play ${song.title}`}
       >
-        <Artwork fileId={song.coverFileId} alt={song.title} className={compact ? "h-11 w-11" : "h-13 w-13"} rounded="rounded-xl" />
+        <Artwork
+          fileId={song.coverFileId}
+          alt={song.title}
+          className={compact ? "h-11 w-11" : "h-13 w-13"}
+          rounded="rounded-xl"
+        />
         <span
           className={cn(
             "absolute inset-0 flex items-center justify-center rounded-xl bg-ink/45 opacity-0 transition-opacity group-hover:opacity-100",
@@ -89,23 +98,18 @@ export function SongRow({
       <div className="min-w-0 flex-1">
         <Link
           href={`/track/${song.id}`}
-          className={cn(
-            "block truncate font-semibold hover:underline",
-            isCurrent && "text-cream"
-          )}
+          className={cn("block truncate font-semibold hover:underline", isCurrent && "text-cream")}
         >
           {song.title}
         </Link>
         <div className="truncate text-sm text-midgrey">
-          {song.artists.map((a) => (
-            <Link
-              key={a.id}
-              href={`/artists/${a.id}`}
-              className="hover:text-cream hover:underline"
-            >
-              {a.name}
-            </Link>
-          )).reduce<React.ReactNode[]>((acc, el, i) => (i === 0 ? [el] : [...acc, ", ", el]), [])}
+          {song.artists
+            .map((a) => (
+              <Link key={a.id} href={`/artists/${a.id}`} className="hover:text-cream hover:underline">
+                {a.name}
+              </Link>
+            ))
+            .reduce<React.ReactNode[]>((acc, el, i) => (i === 0 ? [el] : [...acc, ", ", el]), [])}
         </div>
       </div>
 
@@ -114,7 +118,7 @@ export function SongRow({
           {formatCount(song.plays)} plays
         </span>
       )}
-      <span className="w-12 text-right text-sm text-midgrey tabular-nums">
+      <span className="hidden sm:block w-12 text-right text-sm text-midgrey tabular-nums">
         {formatDuration(song.durationSec)}
       </span>
       <button
@@ -124,7 +128,7 @@ export function SongRow({
         aria-label={song.liked ? "Unlike" : "Like"}
         className={cn(
           "shrink-0 rounded-full p-2 transition-colors",
-          song.liked ? "text-cream" : "text-midgrey opacity-0 group-hover:opacity-100 hover:text-cream",
+          song.liked ? "text-cream" : "text-midgrey hover:text-cream",
         )}
       >
         <Heart className="h-4 w-4" fill={song.liked ? "currentColor" : "none"} />

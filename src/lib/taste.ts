@@ -1,3 +1,6 @@
+import { signals } from "./signals";
+import { readFile } from "node:fs/promises";
+import { lyricTerms, rankMusic, type Features } from "./music-rank";
 import { eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
@@ -30,6 +33,7 @@ const DAY = 24 * 60 * 60 * 1000;
 const ONBOARDING_DAYS = 5;
 
 export interface TasteProfile {
+  feedback?:Awaited<ReturnType<typeof signals>>;
   genres: Record<string, number>;
   artists: Record<string, number>;
   /** per-song play counts by this user — feeds recommendation damping
@@ -221,104 +225,29 @@ export async function getUserWithProfile(
   });
 }
 
-/**
- * Recommendations — score every song against the profile, then weighted-sample
- * without replacement (Spotify-radio style, so it's fresh every session).
- *
- *   score = 1
- *         + ramp × (3 × genre affinity + 3 × artist affinity + featured)   ← taste
- *         + regionBoost                                                   ← onboarding discovery
- *         + 0.3 × log10(1 + global plays)                                 ← popularity
- *
- * The ramp (0 → 1 over the first 5 days, see onboardingState) starts new
- * accounts on region/popularity discovery and blends their real taste in
- * gradually. Discovery damping keeps songs you overplay from dominating
- * (×0.7 if played, ×0.35 if played 3+ times), and no artist gets more than
- * 2 picks before everyone else is sampled.
- */
-export async function recommendSongs(
-  userId: string,
-  limit: number,
-  excludeIds: string[],
-): Promise<{ songs: SongDTO[]; profile: TasteProfile }> {
-  const { createdAt, country, profile } = await getUserWithProfile(userId);
-  const ob = onboardingState(createdAt, profile, country);
-  const songs = await recommendWithProfile(userId, profile, ob, limit, excludeIds);
-  return { songs, profile };
+// Keep lyrics on the server. The sample index is optional and generated
+// out of band by npm run index:sound, never in a playback request.
+let featureCache:{until:number; key:string; value:Promise<Features>}|undefined;
+export function featuresFor(candidates:SongDTO[]):Promise<Features>{
+  const ids=candidates.filter(s=>s.hasLyrics).map(s=>s.id).sort();
+  const key=ids.join(",");
+  if(featureCache?.key===key && featureCache.until>Date.now())return featureCache.value;
+  const value=Promise.all([
+    readFile("data/sound-v1.json","utf8").then(t=>JSON.parse(t) as Record<string,number[]>).catch(()=>({})),
+    ids.length?db.select({id:songs.id,text:sql<string>`left(${songs.lyrics},6000)`}).from(songs).where(inArray(songs.id,ids)):[],
+  ]).then(([sound,rows])=>({sound,words:new Map(rows.map(r=>[r.id,lyricTerms(r.text??"")]))}));
+  featureCache={key,until:Date.now()+60000,value};
+  return value;
 }
 
-/** Core scorer — home calls this with a shared profile/onboarding state. */
-export async function recommendWithProfile(
-  userId: string,
-  profile: TasteProfile,
-  ob: OnboardingState,
-  limit: number,
-  excludeIds: string[],
-): Promise<SongDTO[]> {
-  // cached shared candidate list (30s TTL) — per-user flags attached after
-  const candidates = await listSongsShared({ sort: "popular", limit: 400 });
-  const flagged = await attachUserFlags(userId, candidates);
-  const playCounts = profile.playCounts ?? {};
-
-  const excl = new Set(excludeIds);
-  const taste = hasTaste(profile);
-  const scored = flagged
-    .filter((s) => !excl.has(s.id))
-    .map((s) => {
-      let score = 1;
-      if (taste) {
-        const personal =
-          3 * (profile.genres[s.genre] ?? 0) +
-          3 * (profile.artists[s.primaryArtist.id] ?? 0) +
-          (s.artists.length > 0
-            ? s.artists.reduce((a, x) => a + (profile.artists[x.id] ?? 0), 0) / s.artists.length
-            : 0);
-        score += ob.ramp * personal;
-      }
-      // region boost: strong while onboarding, gentle afterwards
-      if (ob.country && s.primaryArtist.country && s.primaryArtist.country === ob.country) {
-        score += ob.active ? 2.5 : 0.5;
-      }
-      score += 0.3 * Math.log10(1 + s.plays);
-      const mine = playCounts[s.id] ?? 0;
-      if (mine >= 3) score *= 0.35;
-      else if (mine > 0) score *= 0.7;
-      return { song: s, score: Math.max(0.01, score) };
-    });
-
-  // weighted sampling without replacement, max 2 per artist (capped items
-  // are deferred, not dropped — they re-enter via the fill phase below)
-  const PER_ARTIST = 2;
-  const artistCount: Record<string, number> = {};
-  const avail = [...scored];
-  const deferred: { song: SongDTO; score: number }[] = [];
-  const picked: { song: SongDTO; score: number }[] = [];
-  while (picked.length < limit && avail.length > 0) {
-    const total = avail.reduce((a, x) => a + x.score, 0);
-    let r = Math.random() * total;
-    let idx = 0;
-    for (; idx < avail.length; idx++) {
-      r -= avail[idx].score;
-      if (r <= 0) break;
-    }
-    idx = Math.min(idx, avail.length - 1);
-    const item = avail.splice(idx, 1)[0];
-    const aid = item.song.primaryArtist.id;
-    if ((artistCount[aid] ?? 0) >= PER_ARTIST) {
-      deferred.push(item);
-      continue;
-    }
-    artistCount[aid] = (artistCount[aid] ?? 0) + 1;
-    picked.push(item);
-  }
-  // fill any remaining slots best-score-first from deferred + leftovers
-  const fillPool = [...deferred, ...avail].sort((a, b) => b.score - a.score);
-  for (const rest of fillPool) {
-    if (picked.length >= limit) break;
-    picked.push(rest);
-  }
-
-  return picked.map((p) => p.song);
+export async function recommendSongs(userId:string,limit:number,excludeIds:string[],seed?:string){
+  const [{createdAt,country,profile},candidates]=await Promise.all([
+    getUserWithProfile(userId),listSongsShared({sort:"popular",limit:400})
+  ]);
+  const [flagged,features,feedback]=await Promise.all([attachUserFlags(userId,candidates),featuresFor(candidates),signals(userId)]);
+  const ob=onboardingState(createdAt,profile,country);
+  const seeds=flagged.filter(s=>s.id===seed);
+  return {songs:rankMusic(flagged,{...profile,feedback},ob,features,limit,seed?[...excludeIds,seed]:excludeIds,seeds),profile};
 }
 
 /** Top genres + artists for UI chips (from a precomputed profile — no recompute). */

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { ApiError } from "@/lib/session";
 
 export function ok<T>(data: T, status = 200) {
-  return NextResponse.json(data, { status });
+  return NextResponse.json(data, { status, headers: {"Cache-Control":"private, no-store"} });
 }
 
 export function fail(message: string, status = 400) {
@@ -15,8 +15,8 @@ export async function handle(fn: () => Promise<Response>): Promise<Response> {
     return await fn();
   } catch (err) {
     if (err instanceof ApiError) return fail(err.message, err.status);
-    console.error("[api]", err);
-    return fail(err instanceof Error ? err.message : "Internal server error", 500);
+    console.error("[api]", err instanceof Error ? err.name : "Request failed");
+    return fail("The request could not be completed. Please retry.", 500);
   }
 }
 

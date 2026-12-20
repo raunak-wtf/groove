@@ -1,0 +1,58 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { streamFile } from "../src/lib/stream-cache";
+
+const read = (id: string, range: string | null) =>
+  streamFile(id, range, new AbortController().signal);
+
+test("a chunked intro and a shared continuation reproduce the source, including seeks", async (t) => {
+  const bytes = Buffer.alloc(850000);
+  for (let i = 0; i < bytes.length; i++) bytes[i] = i % 251;
+  const ranges: string[] = [];
+  t.mock.method(globalThis, "fetch", async (_: string, init: RequestInit) => {
+    const range = new Headers(init.headers).get("range")!;
+    ranges.push(range);
+    const [a, b] = range.slice(6).split("-");
+    const start = Number(a);
+    const end = b ? Number(b) : bytes.length - 1;
+    return new Response(bytes.subarray(start, end + 1), {
+      status: 206,
+      headers: {
+        "Content-Type": "audio/mpeg",
+        "Content-Range": `bytes ${start}-${end}/${bytes.length}`,
+      },
+    });
+  });
+  const id = crypto.randomUUID();
+  const head = await read(id, "bytes=0-524287");
+  assert.deepEqual(Buffer.from(await head.arrayBuffer()), bytes.subarray(0, 524288));
+  const streams = await Promise.all([read(id, "bytes=0-"), read(id, null), read(id, "bytes=0-")]);
+  assert.deepEqual(streams.map(r => r.status), [206, 200, 206]);
+  await streams[0].body!.cancel();
+  for (const r of streams.slice(1)) assert.deepEqual(Buffer.from(await r.arrayBuffer()), bytes);
+  const seek = await read(id, "bytes=524280-524300");
+  assert.deepEqual(Buffer.from(await seek.arrayBuffer()), bytes.subarray(524280, 524301));
+  assert.deepEqual(Buffer.from(await (await read(id, "bytes=-47")).arrayBuffer()), bytes.subarray(-47));
+  assert.equal((await read(id, "bytes=900000-")).status, 416);
+  assert.equal((await read(id, "bytes=9-3")).status, 416);
+  assert.deepEqual(ranges, ["bytes=0-524287", "bytes=524288-"]);
+});
+
+test("truncated streams are discarded and can be retried", async (t) => {
+  const id = crypto.randomUUID();
+  let count = 0;
+  t.mock.method(globalThis, "fetch", async () => new Response(++count === 1 ? "abc" : "abcd", {
+    status: 206,
+    headers: { "Content-Type": "audio/mpeg", "Content-Range": "bytes 0-3/4" },
+  }));
+  await assert.rejects((await read(id, "bytes=0-")).arrayBuffer());
+  assert.equal(await (await read(id, "bytes=0-")).text(), "abcd");
+  assert.equal(count, 2);
+});
+
+test("malformed identifiers and ranges never reach storage", async (t) => {
+  const remote = t.mock.method(globalThis, "fetch");
+  assert.equal((await read("../test", null)).status, 400);
+  assert.equal((await read("test", "bytes=0-2,8-9")).status, 416);
+  assert.equal(remote.mock.callCount(), 0);
+});

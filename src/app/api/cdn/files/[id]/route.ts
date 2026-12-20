@@ -1,16 +1,15 @@
 import type { NextRequest } from "next/server";
-import { handle } from "@/lib/api";
-import { readStoredFile } from "@/lib/storage";
+import { streamFile } from "@/lib/stream-cache";
 
-/**
- * Public streaming proxy for stored files.
- * Passes Range headers through so browsers / audio players can seek
- * (chunked byte-range streaming), without exposing storage credentials.
- */
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  return handle(async () => {
-    const { id } = await params;
-    const range = req.headers.get("range");
-    return readStoredFile(id, range);
-  });
+  const { id } = await params;
+  try {
+    const res = await streamFile(id, req.headers.get("range"), req.signal);
+    res.headers.set("X-Content-Type-Options", "nosniff");
+    res.headers.set("Content-Security-Policy", "default-src 'none'; sandbox");
+    if (!res.ok) res.headers.set("Cache-Control", "no-store");
+    return res;
+  } catch {
+    return new Response(null, { status: 502, headers: { "Cache-Control": "no-store" } });
+  }
 }

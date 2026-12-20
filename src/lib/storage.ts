@@ -185,7 +185,7 @@ export async function uploadFile(file: File): Promise<UploadResult> {
 }
 
 /** Stream a stored file (any provider) for a client request with optional Range. */
-export async function readStoredFile(id: string, range: string | null): Promise<Response> {
+export async function readStoredFile(id: string, range: string | null, signal?: AbortSignal): Promise<Response> {
   // 1) local store first (seeded/fallback files)
   const local = await readLocalFile(id, range);
   if (local) return local;
@@ -195,7 +195,7 @@ export async function readStoredFile(id: string, range: string | null): Promise<
   if (range) headers["Range"] = range;
   const upstream = await fetch(
     `${process.env.DROPIN_HOST}/api/public/cdn/files/${encodeURIComponent(id)}`,
-    { headers },
+    { headers, signal, cache: "no-store", redirect: "error" },
   );
 
   const passHeaders: Record<string, string> = {

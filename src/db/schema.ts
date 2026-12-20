@@ -297,6 +297,11 @@ export const blendSongs = pgTable(
 /* ------------------------------------------------------------------ */
 
 export const playlists = pgTable("playlists", {
+  description:text("description").notNull().default(""),
+  visibility:text("visibility").notNull().default("private"),
+  pinned:boolean("pinned").notNull().default(false),
+  folder:text("folder").notNull().default(""),
+  removedAt:timestamp("removed_at",{withTimezone:true}),
   id: uuid("id").primaryKey().defaultRandom(),
   userId: text("user_id")
     .notNull()
@@ -317,6 +322,7 @@ export const playlistSongs = pgTable(
       .notNull()
       .references(() => songs.id, { onDelete: "cascade" }),
     addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+    position:integer("position"),
   },
   (t) => [unique("playlist_songs_uq").on(t.playlistId, t.songId)],
 );
@@ -358,3 +364,39 @@ export type Blend = typeof blends.$inferSelect;
 
 /** Helper used by the seed script to run raw SQL. */
 export const nowSql = sql`now()`;
+
+export const listenerSettings=pgTable("listener_settings",{
+  userId:text("user_id").primaryKey().references(()=>user.id,{onDelete:"cascade"}),
+  publicProfile:boolean("public_profile").notNull().default(false),
+  shareActivity:boolean("share_activity").notNull().default(false),
+  bio:text("bio").notNull().default(""),
+  updatedAt:timestamp("updated_at",{withTimezone:true}).notNull().defaultNow()
+});
+export const listenerFollows=pgTable("listener_follows",{
+  userId:text("user_id").notNull().references(()=>user.id,{onDelete:"cascade"}),
+  targetId:text("target_id").notNull().references(()=>user.id,{onDelete:"cascade"})
+},t=>[primaryKey({columns:[t.userId,t.targetId]})]);
+export const listenerSignals=pgTable("listener_signals",{
+  userId:text("user_id").notNull().references(()=>user.id,{onDelete:"cascade"}),
+  songId:uuid("song_id").notNull().references(()=>songs.id,{onDelete:"cascade"}),
+  skips:integer("skips").notNull().default(0),finishes:integer("finishes").notNull().default(0),
+  hidden:boolean("hidden").notNull().default(false),
+  updatedAt:timestamp("updated_at",{withTimezone:true}).notNull().defaultNow()
+},t=>[primaryKey({columns:[t.userId,t.songId]})]);
+export const listeningDevices=pgTable("listening_devices",{
+  sessionId:text("session_id").primaryKey().references(()=>session.id,{onDelete:"cascade"}),
+  userId:text("user_id").notNull().references(()=>user.id,{onDelete:"cascade"}),
+  name:text("name").notNull(),queue:jsonb("queue").notNull(),currentId:uuid("current_id").notNull(),
+  positionSec:doublePrecision("position_sec").notNull(),playing:boolean("playing").notNull(),
+  command:text("command"),updatedAt:timestamp("updated_at",{withTimezone:true}).notNull().defaultNow()
+});
+export const releases=pgTable("releases",{
+  id:uuid("id").primaryKey().defaultRandom(),title:text("title").notNull(),
+  artistId:uuid("artist_id").notNull().references(()=>artists.id,{onDelete:"cascade"}),
+  kind:text("kind").notNull(),year:integer("year"),tracks:jsonb("tracks").$type<string[]>().notNull(),
+  credits:text("credits").notNull().default(""),createdBy:text("created_by").references(()=>user.id,{onDelete:"set null"})
+});
+export const jamVotes=pgTable("jam_votes",{
+  itemId:uuid("item_id").notNull().references(()=>jamSongs.id,{onDelete:"cascade"}),
+  userId:text("user_id").notNull().references(()=>user.id,{onDelete:"cascade"})
+},t=>[primaryKey({columns:[t.itemId,t.userId]})]);

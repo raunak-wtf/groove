@@ -1,6 +1,6 @@
 "use client";
 
-import { Heart, ListMusic, MoreHorizontal, Play, Plus, Radio, Share2, Trash2, User2, Ban } from "lucide-react";
+import { Ban, Radio, Heart, ListMusic, MoreHorizontal, Play, Plus, Share2, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { api } from "@/lib/client";
 import { usePlayer, useToast } from "@/components/providers";
@@ -16,7 +16,7 @@ interface SimplePlaylist {
 /**
  * Spotify-style 3-dot song menu for web.
  * Options: play next, add to queue, add to playlist, like,
- * remove from taste profile, view artist, share.
+ * remove from a playlist and share.
  */
 export function SongContextMenu({
   song,
@@ -27,6 +27,8 @@ export function SongContextMenu({
   playlistId?: string;
   onSongRemoved?: () => void;
 }) {
+  const [name, setName] = useState("");
+  const [creating, setCreating] = useState(false);
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"menu" | "playlists">("menu");
   const [playlists, setPlaylists] = useState<SimplePlaylist[]>([]);
@@ -43,22 +45,13 @@ export function SongContextMenu({
   };
 
   const handlePlayNext = () => {
-    if (player.current && player.isPlaying) {
-      const q = [...player.queue];
-      const idx = q.findIndex((s) => s.id === player.current?.id);
-      q.splice(idx + 1, 0, song);
-      player.playSong(song, q);
-      toast("Playing next", "success");
-    } else {
-      player.playSong(song, [song]);
-    }
+    player.enqueue(song, true);
+    toast("Playing next", "success");
     setOpen(false);
   };
 
   const handleAddToQueue = () => {
-    const q = [...player.queue, song];
-    if (!player.current) player.playSong(song, q);
-    else player.playSong(player.current, q);
+    player.enqueue(song);
     toast("Added to queue", "success");
     setOpen(false);
   };
@@ -80,17 +73,13 @@ export function SongContextMenu({
     setOpen(false);
   };
 
-  const handleRemoveFromTaste = async () => {
-    try {
-      await api(`/api/songs/${song.id}/like`, { method: "DELETE" });
-      toast("Removed from taste profile — won't recommend this again", "info");
-    } catch {}
-    setOpen(false);
-  };
-
   const handleAddToPlaylist = async (plId: string, plName: string) => {
     try {
-      await api(`/api/playlists/${plId}/songs`, { method: "POST", body: JSON.stringify({ songId: song.id }) });
+      await api(`/api/playlists/${plId}/songs`, {
+        method: "POST",
+        body: JSON.stringify({ songId: song.id }),
+      });
+      window.dispatchEvent(new Event("playlist-change"));
       toast(`Added to "${plName}"`, "success");
     } catch (e) {
       toast((e as Error).message, "error");
@@ -112,9 +101,7 @@ export function SongContextMenu({
 
   const handleShare = async () => {
     try {
-      await navigator.clipboard.writeText(
-        `${window.location.origin}/track/${song.id}`
-      );
+      await navigator.clipboard.writeText(`${window.location.origin}/track/${song.id}`);
       toast("Link copied to clipboard", "success");
     } catch {}
     setOpen(false);
@@ -127,10 +114,9 @@ export function SongContextMenu({
           e.stopPropagation();
           setOpen(true);
           setMode("menu");
-          void loadPlaylists();
         }}
         aria-label="More options"
-        className="rounded-full p-2 text-midgrey opacity-0 transition-opacity hover:text-softwhite group-hover:opacity-100"
+        className="rounded-full p-2 text-midgrey transition-colors hover:bg-softwhite/10 hover:text-cream"
       >
         <MoreHorizontal className="h-4 w-4" />
       </button>
@@ -139,6 +125,41 @@ export function SongContextMenu({
         {mode === "playlists" ? (
           <div className="space-y-3">
             <h3 className="text-lg font-bold">Add to playlist</h3>
+            <form
+              className="flex gap-2"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (creating || !name.trim()) return;
+                setCreating(true);
+                try {
+                  const { playlist } = await api<{ playlist: SimplePlaylist }>("/api/playlists", {
+                    method: "POST",
+                    body: JSON.stringify({ name }),
+                  });
+                  await handleAddToPlaylist(playlist.id, playlist.name);
+                  setName("");
+                } catch (e) {
+                  toast((e as Error).message, "error");
+                } finally {
+                  setCreating(false);
+                }
+              }}
+            >
+              <input
+                className="min-w-0 flex-1 rounded-full bg-brand-deep px-4"
+                maxLength={100}
+                value={name}
+                placeholder="New playlist name"
+                aria-label="New playlist name"
+                onChange={(e) => setName(e.target.value)}
+              />
+              <button
+                className="rounded-full bg-cream px-4 py-3 font-bold text-ink disabled:opacity-50"
+                disabled={!name.trim() || creating}
+              >
+                Create &amp; add
+              </button>
+            </form>
             <div className="max-h-64 space-y-2 overflow-y-auto">
               {playlists.map((pl) => (
                 <button
@@ -155,21 +176,45 @@ export function SongContextMenu({
                 </button>
               ))}
               {playlists.length === 0 && (
-                <p className="py-4 text-center text-sm text-midgrey">No playlists yet — create one from your Library.</p>
+                <p className="py-4 text-center text-sm text-midgrey">
+                  Create your first playlist above.
+                </p>
               )}
             </div>
           </div>
         ) : (
           <div className="space-y-1">
             <p className="mb-3 truncate text-sm font-bold text-mist">{song.title}</p>
-            <MenuItem icon={Play} label="Play next" onClick={handlePlayNext} />
-            <MenuItem icon={Plus} label="Add to queue" onClick={handleAddToQueue} />
-            <MenuItem icon={ListMusic} label="Add to playlist…" onClick={() => setMode("playlists")} />
-            <MenuItem icon={Heart} label={song.liked ? "Unlike" : "Like"} onClick={handleLike} />
-            <MenuItem icon={Ban} label="Remove from taste profile" onClick={handleRemoveFromTaste} />
-            {playlistId && (
-              <MenuItem icon={Trash2} label="Remove from this playlist" danger onClick={handleRemoveFromPlaylist} />
+            {!player.jam && player.current?.id !== song.id && (
+              <MenuItem icon={Play} label="Play next" onClick={handlePlayNext} />
             )}
+            {!player.jam && player.current?.id !== song.id && (
+              <MenuItem icon={Plus} label="Add to queue" onClick={handleAddToQueue} />
+            )}
+            <MenuItem
+              icon={ListMusic}
+              label="Add to playlist…"
+              onClick={() => {
+                setMode("playlists");
+                void loadPlaylists();
+              }}
+            />
+            <MenuItem icon={Heart} label={song.liked ? "Unlike" : "Like"} onClick={handleLike} />
+
+            {playlistId && (
+              <MenuItem
+                icon={Trash2}
+                label="Remove from this playlist"
+                danger
+                onClick={handleRemoveFromPlaylist}
+              />
+            )}
+            {!player.jam&&<MenuItem icon={Radio} label="Start song radio" onClick={async()=>{
+              try{const data=await api<{songs:SongDTO[]}>("/api/recommendations?seed="+song.id);player.playSong(song,[song,...data.songs]);setOpen(false)}catch{toast("Radio unavailable","error")}
+            }}/>}
+            <MenuItem icon={Ban} label="Not interested" onClick={async()=>{
+              try{await api("/api/signals",{method:"POST",body:JSON.stringify({id:song.id,action:"hide"})});window.dispatchEvent(new Event("groove-feedback"));toast("Hidden from recommendations. Restore in Settings.");setOpen(false)}catch{toast("Couldn’t save preference","error")}
+            }}/>
             <MenuItem icon={Share2} label="Share" onClick={handleShare} />
           </div>
         )}

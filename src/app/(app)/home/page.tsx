@@ -1,19 +1,25 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AudioLines, Music4 } from "lucide-react";
+import Link from "next/link";
+import { Artwork } from "@/components/artwork";
+import { usePlayer } from "@/components/providers";
+import { AudioLines, Music4, Play, Pause } from "lucide-react";
 import { useFeedVersion } from "@/hooks/use-feed";
 import type { ArtistDTO, SongDTO } from "@/lib/types";
 import { api } from "@/lib/client";
 import { useSession } from "@/lib/auth-client";
 import { Rail, Section } from "@/components/section";
 import { SongCard } from "@/components/song-card";
-import { SongRow } from "@/components/song-row";
+import { Spotlight } from "@/components/spotlight";
 import { ArtistCard } from "@/components/artist-card";
-import { SkeletonCards, SkeletonRowList, EmptyState } from "@/components/skeletons";
+import { SkeletonCards, EmptyState } from "@/components/skeletons";
 
 interface HomeData {
   trending: SongDTO[];
+  mood:SongDTO[];onRepeat:SongDTO[];radar:SongDTO[];
+  radio: SongDTO[];
+  discover: SongDTO[];
   newReleases: SongDTO[];
   followingArtists: ArtistDTO[];
   recentPlays: SongDTO[];
@@ -29,42 +35,63 @@ interface HomeData {
 /** Home — everything in ONE request (trending, for you, taste, onboarding). */
 export default function HomePage() {
   const { data: session } = useSession();
+  const player = usePlayer();
+  const [view, setView] = useState<"Home" | "Discover" | "Recently played">("Home");
   const [data, setData] = useState<HomeData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { refreshKey } = useFeedVersion();
 
+  const [revision,setRevision]=useState(0);
+  useEffect(()=>{const refresh=()=>setRevision(n=>n+1);window.addEventListener("groove-feedback",refresh);return()=>window.removeEventListener("groove-feedback",refresh)},[]);
   useEffect(() => {
-    api<HomeData>("/api/home")
+    api<HomeData>("/api/home?hour="+new Date().getHours())
       .then(setData)
       .catch((e) => setError((e as Error).message));
-  }, [refreshKey]);
+  }, [refreshKey,revision]);
 
   const name = session?.user?.name?.split(" ")[0] ?? "there";
   const hour = new Date().getHours();
-  const greeting = hour < 5 ? "Up late" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  const greeting =
+    hour < 5 ? "Up late" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
 
   if (error) {
-    return <EmptyState icon={<Music4 className="h-10 w-10" />} title="Could not load your feed" subtitle={error} />;
+    return (
+      <EmptyState
+        icon={<Music4 className="h-10 w-10" />}
+        title="Could not load your feed"
+        subtitle={error}
+      />
+    );
   }
 
   return (
     <div className="space-y-8">
-      <div>
-        <p className="text-sm font-semibold text-mist">{greeting}</p>
-        <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">
-          Hey <span className="text-cream">{name}</span> — what&apos;s the vibe today?
-        </h1>
-        {data && data.taste.genres.length > 0 && (
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <span className="text-xs font-semibold tracking-wide text-midgrey uppercase">Your taste</span>
-            {data.taste.genres.slice(0, 4).map((g) => (
-              <span key={g.name} className="rounded-full bg-brand-deep px-3 py-1 text-xs font-bold text-mist">
-                {g.name}
-              </span>
-            ))}
-          </div>
-        )}
-      </div>
+      <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
+        {greeting}, <span className="text-cream">{name}</span>
+      </h1>
+      <nav aria-label="Feed" className="flex flex-wrap gap-2">
+        {(["Home", "Discover", "Recently played"] as const).map((label) => (
+          <button
+            key={label}
+            className="rounded-full bg-panel px-4 py-2 text-sm font-bold aria-pressed:bg-cream aria-pressed:text-ink"
+            aria-pressed={view === label}
+            onClick={() => setView(label)}
+          >
+            {label}
+          </button>
+        ))}
+        <button className="chip" onClick={()=>setRevision(n=>n+1)}>↻ Refresh</button>
+      </nav>
+      {view === "Home" &&
+        (data ? (
+          <Spotlight
+            tracks={
+              data.forYou.length ? data.forYou : data.trending.length ? data.trending : data.newReleases
+            }
+          />
+        ) : (
+          <div className="groove-skeleton h-72" />
+        ))}
 
       {!data ? (
         <div className="space-y-8">
@@ -75,8 +102,49 @@ export default function HomePage() {
             <SkeletonCards />
           </Section>
         </div>
+      ) : view !== "Home" ? (
+        <Section title={view === "Discover" ? "Fresh picks for you" : "Recently played"}>
+          {(() => {
+            const list = view === "Discover" ? data.discover : data.recentPlays;
+            return list.length ? (
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-5">
+                {list.map((s) => (
+                  <div key={s.id} className="min-w-0 [&>div]:w-full">
+                    <SongCard song={s} queue={list} />
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-mist">No tracks here yet. Play something to shape your feed.</p>
+            );
+          })()}
+        </Section>
       ) : (
         <>
+          {!!data.recentPlays.length && (
+            <Section title="Jump back in">
+              <div className="grid grid-cols-2 gap-2 lg:grid-cols-3">
+                {data.recentPlays.slice(0, 6).map((s) => {
+                  const active = player.current?.id === s.id;
+                  const Icon = active && player.isPlaying ? Pause : Play;
+                  return (
+                    <button
+                      key={s.id}
+                      className="flex min-w-0 items-center gap-2 rounded-2xl bg-panel pr-3 text-left hover:bg-primary"
+                      onClick={() => (active ? player.toggle() : player.playSong(s, data.recentPlays))}
+                    >
+                      <Artwork className="size-12 sm:size-16" fileId={s.coverFileId} alt="" />
+                      <span className="min-w-0 flex-1 truncate text-sm font-bold">
+                        {s.title}
+                        <small className="block truncate text-mist">{s.primaryArtist.name}</small>
+                      </span>
+                      <Icon className="shrink-0 text-cream" size={15} fill="currentColor" />
+                    </button>
+                  );
+                })}
+              </div>
+            </Section>
+          )}
           {data.forYou.length > 0 && (
             <Section title="Made for you">
               <Rail>
@@ -87,6 +155,30 @@ export default function HomePage() {
             </Section>
           )}
 
+          {!!data.radio?.length && data.recentPlays[0] && (
+            <Section title={`Because you played ${data.recentPlays[0].title}`}>
+              <Rail>
+                {data.radio.map((s) => (
+                  <SongCard key={s.id} song={s} queue={data.radio} />
+                ))}
+              </Rail>
+            </Section>
+          )}
+          {!!data.taste.artists?.length && (
+            <Section title="Your top artists">
+              <div className="flex flex-wrap gap-2">
+                {data.taste.artists.map((a) => (
+                  <Link
+                    key={a.id}
+                    className="rounded-full bg-panel px-4 py-3 font-semibold hover:text-cream"
+                    href={`/artists/${a.id}`}
+                  >
+                    {a.name}
+                  </Link>
+                ))}
+              </div>
+            </Section>
+          )}
           {data.discoverArtists.length > 0 && (
             <Section title="Artists for you" href="/artists">
               <Rail>
@@ -97,21 +189,15 @@ export default function HomePage() {
             </Section>
           )}
 
+          {[[hour<7||hour>20?"Late night mix":"Energy mix",data.mood],["On repeat",data.onRepeat],["New from artists you follow",data.radar]].map(([label,items])=>{
+            const tracks=items as SongDTO[];
+            return tracks?.length?<Section key={String(label)} title={String(label)}><Rail>{tracks.map(song=><SongCard key={song.id} song={song} queue={tracks}/>)}</Rail></Section>:null;
+          })}
           {data.trending.length > 0 && (
             <Section title="Trending now">
               <Rail>
                 {data.trending.map((s) => (
                   <SongCard key={s.id} song={s} queue={data.trending} />
-                ))}
-              </Rail>
-            </Section>
-          )}
-
-          {data.recentPlays.length > 0 && (
-            <Section title="Jump back in">
-              <Rail>
-                {data.recentPlays.map((s) => (
-                  <SongCard key={s.id} song={s} queue={data.recentPlays} />
                 ))}
               </Rail>
             </Section>

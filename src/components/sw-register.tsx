@@ -31,16 +31,10 @@ export function SwRegister() {
       await navigator.serviceWorker.register("/sw.js").catch(() => {
         /* caching is optional */
       });
-      // ask the browser to treat our audio cache as persistent — without this,
-      // storage pressure (or the browser's own eviction heuristics) can wipe
-      // cached songs even when quota is fine
-      if (navigator.storage?.persist) {
-        try {
-          await navigator.storage.persist();
-        } catch {
-          /* best-effort */
-        }
-      }
+      try {
+        const reg=await navigator.serviceWorker.ready;
+        reg.active?.postMessage({cap:Number(localStorage.getItem("groove-cap"))||512});
+      }catch{}
     })();
   }, []);
   return null;

@@ -27,10 +27,9 @@ export const auth = betterAuth({
     enabled: true,
     minPasswordLength: 8,
   },
-  // Rate limiting — disabled for development (tests create multiple users).
-  // Re-enable with stricter limits for production deployment.
+  // Protect sign-in routes even on temporary public tunnels.
   rateLimit: {
-    enabled: false,
+    enabled: true,
   },
   session: {
     expiresIn: 60 * 60 * 24 * 7, // 7 days

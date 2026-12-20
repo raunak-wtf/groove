@@ -1,77 +1,50 @@
-/**
- * Client-side audio cache prefetcher — the page-side half of the device cache.
- *
- * The service worker (public/sw.js) owns the on-disk cache of /api/cdn/files
- * responses and serves cached files (including Range requests, which media
- * elements always send) by slicing. This module simply warms that cache:
- *
- *  • prefetchAudio(fileId)      — fetch one full file through the SW
- *  • prefetchAudioWindow(songs) — pool-limited batch (used by the player to
- *                                 cache the playing song + the next 5)
- *
- * Songs the SW already has are skipped (checked via the Cache API directly —
- * no network, no disk-churn). One fetch per fileId at a time; completed ids
- * are remembered so hover-repeats don't re-fetch.
- */
+// Only the production worker persists media. Never download a whole
+// track speculatively if the worker is absent or data saving is enabled.
+const inflight = new Set<string>();
 
-export const SW_AUDIO_CACHE = "groove-media-v2";
-const WINDOW_CONCURRENCY = 2;
-
-const inflight = new Map<string, Promise<void>>();
-const done = new Set<string>();
-
-export function audioFileUrl(fileId: string): string {
-  return `/api/cdn/files/${fileId}`;
+// Warm one likely start at a time. A dwell threshold avoids downloads as the
+// pointer crosses a rail, and the cap limits speculation on long sessions.
+const warmed = new Set<string>();
+let timer: ReturnType<typeof setTimeout> | undefined;
+export function cancelWarmup() {
+  clearTimeout(timer);
 }
-
-/** Is this file already in the service-worker audio cache? */
-async function isCached(url: string): Promise<boolean> {
+export function armWarmup(id: string) {
+  cancelWarmup();
+  timer = setTimeout(() => void warmStart(id), 350);
+}
+export async function warmStart(id: string) {
+  try {if(JSON.parse(localStorage.getItem("groove-sound")??"{}").saver)return;}catch{}
+  const connection = (
+    navigator as Navigator & {
+      connection?: { saveData?: boolean; effectiveType?: string };
+    }
+  ).connection;
+  if (
+    document.hidden ||
+    connection?.saveData ||
+    /2g|3g/.test(connection?.effectiveType ?? "") ||
+    warmed.has(id) ||
+    inflight.size ||
+    warmed.size >= 12
+  )
+    return;
+  inflight.add(id);
   try {
-    if (typeof caches === "undefined") return false;
-    const cache = await caches.open(SW_AUDIO_CACHE);
-    return (await cache.match(url)) !== undefined;
-  } catch {
-    return false;
-  }
-}
-
-/** Warm one song into the SW cache. Cheap no-op when already cached. */
-export function prefetchAudio(fileId: string): Promise<void> {
-  if (!fileId || done.has(fileId)) return Promise.resolve();
-  const existing = inflight.get(fileId);
-  if (existing) return existing;
-
-  const p = (async () => {
-    const url = audioFileUrl(fileId);
-    if (await isCached(url)) {
-      done.add(fileId);
+    const url = `/api/cdn/files/${id}`;
+    if (typeof caches !== "undefined" && (await caches.match(url, { cacheName: "groove-media-v2" })))
       return;
-    }
-    try {
-      const res = await fetch(url);
-      // consume the body fully so the SW's cache.put clone completes too
-      if (res.ok) await res.arrayBuffer();
-      done.add(fileId);
-    } catch {
-      /* offline / aborted — retry happens on the next attempt */
-    }
-  })().finally(() => inflight.delete(fileId));
-
-  inflight.set(fileId, p);
-  return p;
-}
-
-/** Fetch a batch of songs in priority order with a small parallel pool. */
-export async function prefetchAudioWindow(
-  songs: { audioFileId: string }[],
-  concurrency = WINDOW_CONCURRENCY,
-): Promise<void> {
-  let i = 0;
-  const worker = async () => {
-    while (i < songs.length) {
-      await prefetchAudio(songs[i++].audioFileId);
-    }
-  };
-  const n = Math.min(concurrency, Math.max(1, songs.length));
-  await Promise.all(Array.from({ length: n }, worker));
+    const res = await fetch(url, {
+      headers: { Range: "bytes=0-524287" },
+      priority: "low",
+      signal: AbortSignal.timeout(12000),
+    });
+    if (res.status !== 206) return await res.body?.cancel();
+    await res.body?.pipeTo(new WritableStream());
+    warmed.add(id);
+  } catch {
+    // Speculation is optional.
+  } finally {
+    inflight.delete(id);
+  }
 }
