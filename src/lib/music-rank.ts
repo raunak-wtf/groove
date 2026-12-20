@@ -60,7 +60,12 @@ export function rankMusic(
     .sort((a, b) => Number(b.liked) - Number(a.liked) || (played[b.id] ?? 0) - (played[a.id] ?? 0))
     .slice(0, 6);
   const pool = candidates
-    .filter((s) => !skip.has(s.id) && !profile.feedback?.[s.id]?.hidden && (s.durationSec !== 0 || features.sound[s.audioFileId]))
+    .filter(
+      (s) =>
+        !skip.has(s.id) &&
+        !profile.feedback?.[s.id]?.hidden &&
+        (s.durationSec !== 0 || features.sound[s.audioFileId]),
+    )
     .map((song) => {
       const artist = song.primaryArtist.id;
       const personal =
@@ -69,7 +74,8 @@ export function rankMusic(
         Math.max(0, ...song.artists.map((a) => profile.artists[a.id] ?? 0));
       const related = (refs: SongDTO[]) =>
         Math.max(0, ...refs.filter((t) => t.id !== song.id).map((t) => similarity(song, t, features)));
-      const score = (profile.feedback?.[song.id]?.bonus??0)+
+      const score =
+        (profile.feedback?.[song.id]?.bonus ?? 0) +
         Math.max(0.4, ob.ramp) * personal +
         related(favorites) * 0.6 +
         related(seeds) * 1.3 +
@@ -98,4 +104,17 @@ export function rankMusic(
     counts.set(song.primaryArtist.id, (counts.get(song.primaryArtist.id) ?? 0) + 1);
   }
   return picked;
+}
+
+// Stable shuffle for a listener and calendar period. Feedback can still change rankings.
+export function mixRandom(listener: string, period: "day" | "week", now = Date.now()) {
+  const days = Math.floor(now / 86400000);
+  const date = period === "day" ? days : Math.floor((days + 3) / 7);
+  let state = 0;
+  for (const c of listener + ":" + period + ":" + date)
+    state = (Math.imul(state, 31) + c.charCodeAt(0)) >>> 0;
+  return () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
 }

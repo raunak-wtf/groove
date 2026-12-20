@@ -8,14 +8,17 @@
     "start": "next start",
     "db:push": "drizzle-kit push",
     "db:web": "tsx scripts/web-features.ts",
+    "db:backup": "node scripts/backup.mjs",
     "db:studio": "drizzle-kit studio",
     "seed": "tsx scripts/seed.ts",
     "unseed": "tsx scripts/unseed.ts",
     "smoke": "node scripts/smoke.mjs",
     "bench:media": "tsx scripts/bench-media.ts",
     "test:media": "tsx --test scripts/stream-cache.test.ts",
+    "test:player": "tsx --test scripts/playback.test.ts",
     "test:taste": "tsx --test scripts/music-rank.test.ts",
     "index:sound": "tsx scripts/index-sound.ts",
+    "cache:intros": "tsx scripts/cache-intros.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

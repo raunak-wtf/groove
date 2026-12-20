@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { plays, songs } from "@/db/schema";
 import { fail, handle, ok } from "@/lib/api";
 import { requireUser } from "@/lib/session";
+import { submitScrobbles } from "@/lib/scrobble";
 
 /** Record a play (called once when a song starts). */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -15,6 +16,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (song.length === 0) return fail("Song not found", 404);
 
     await db.insert(plays).values({ userId: session.user.id, songId: id });
+    void submitScrobbles(session.user.id, id, "playing_now");
     const [updated] = await db
       .update(songs)
       .set({ plays: sql`${songs.plays} + 1` })

@@ -508,6 +508,8 @@ export async function getJamQueue(jamId: string, currentUserId?: string | null):
   const rows = await db
     .select({
       id: jamSongs.id,
+      votes:sql<number>`(select count(*)::int from jam_votes where item_id=${jamSongs.id})`,
+      voted:sql<boolean>`exists(select 1 from jam_votes where item_id=${jamSongs.id} and user_id=${currentUserId??""})`,
       position: jamSongs.position,
       addedById: jamSongs.addedById,
       addedByName: user.name,
@@ -533,6 +535,7 @@ export async function getJamQueue(jamId: string, currentUserId?: string | null):
         position: r.position,
         addedById: r.addedById,
         addedByName: r.addedByName,
+        votes:r.votes,voted:r.voted,
         addedAt: r.addedAt.toISOString(),
         song,
       } satisfies JamQueueItem;

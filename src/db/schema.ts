@@ -99,7 +99,7 @@ export const songs = pgTable(
     genre: text("genre").notNull().default(""),
     plays: integer("plays").notNull().default(0),
     // Lyrics: LRC (time-synced) when lyricsSynced, otherwise plain text.
-    // source: 'admin' (pasted/uploaded) | 'lrclib' (auto-fetched) | 'miss' (checked, none found)
+    // source: 'admin' (pasted/uploaded) | provider name (auto-fetched) | 'miss' (checked, none found)
     lyrics: text("lyrics"),
     lyricsSynced: boolean("lyrics_synced").notNull().default(false),
     lyricsSource: text("lyrics_source"),
@@ -370,6 +370,12 @@ export const listenerSettings=pgTable("listener_settings",{
   publicProfile:boolean("public_profile").notNull().default(false),
   shareActivity:boolean("share_activity").notNull().default(false),
   bio:text("bio").notNull().default(""),
+  listenbrainzToken:text("listenbrainz_token"),
+  listenbrainzUser:text("listenbrainz_user"),
+  scrobbleEnabled:boolean("scrobble_enabled").notNull().default(false),
+  lastfmSessionKey:text("lastfm_session_key"),
+  lastfmUser:text("lastfm_user"),
+  lastfmEnabled:boolean("lastfm_enabled").notNull().default(false),
   updatedAt:timestamp("updated_at",{withTimezone:true}).notNull().defaultNow()
 });
 export const listenerFollows=pgTable("listener_follows",{

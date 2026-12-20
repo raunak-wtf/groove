@@ -1,34 +1,46 @@
-import type {NextRequest} from "next/server";
-import {db} from "@/db";
-import {handle,ok,fail} from "@/lib/api";
-import {requireUser} from "@/lib/session";
-const sql=db.$client;
-export function GET(req:NextRequest){
- return handle(async()=>{
- const {user,session}=await requireUser(req);
- if(req.nextUrl.searchParams.has("export")){
-   const uid=user.id;
-   const [likes,plays,follows,playlists,signals,profile,contacts]=await Promise.all([
-   sql`select song_id from likes where user_id=${uid}`,
-   sql`select song_id,played_at from plays where user_id=${uid} order by played_at desc`,
-   sql`select artist_id from follows where user_id=${uid}`,
-   sql`select p.name,p.description,p.folder,p.visibility,ps.song_id from playlists p left join playlist_songs ps on ps.playlist_id=p.id where p.user_id=${uid} order by p.id,ps.position,ps.added_at desc`,
-   sql`select * from listener_signals where user_id=${uid}`,
-   sql`select * from listener_settings where user_id=${uid}`,
-   sql`select target_id from listener_follows where user_id=${uid}`]);
-   return Response.json({user,likes,plays,follows,playlists,signals,profile,contacts},{headers:{"Content-Disposition":"attachment; filename=groove-library.json","Cache-Control":"no-store"}});
- }
- const sessions=await sql`select id,user_agent,created_at,id=${session.id} as current from session where user_id=${user.id} and expires_at>now() order by created_at desc`;
- const hidden=await sql`select s.id,s.title from listener_signals l join songs s on s.id=l.song_id where l.user_id=${user.id} and l.hidden`;
- return ok({sessions,hidden,email:!!(process.env.RESEND_API_KEY&&process.env.EMAIL_FROM)});
- });
+import { authOptions } from "@/lib/auth-options";
+import type { NextRequest } from "next/server";
+import { db } from "@/db";
+import { handle, ok, fail } from "@/lib/api";
+import { requireUser } from "@/lib/session";
+const sql = db.$client;
+export function GET(req: NextRequest) {
+  return handle(async () => {
+    const { user, session } = await requireUser(req);
+    if (req.nextUrl.searchParams.has("export")) {
+      const uid = user.id;
+      const [likes, plays, follows, playlists, signals, profile, contacts] = await Promise.all([
+        sql`select song_id from likes where user_id=${uid}`,
+        sql`select song_id,played_at from plays where user_id=${uid} order by played_at desc`,
+        sql`select artist_id from follows where user_id=${uid}`,
+        sql`select p.name,p.description,p.folder,p.visibility,ps.song_id from playlists p left join playlist_songs ps on ps.playlist_id=p.id where p.user_id=${uid} order by p.id,ps.position,ps.added_at desc`,
+        sql`select * from listener_signals where user_id=${uid}`,
+        sql`select * from listener_settings where user_id=${uid}`,
+        sql`select target_id from listener_follows where user_id=${uid}`,
+      ]);
+      return Response.json(
+        { user, likes, plays, follows, playlists, signals, profile, contacts },
+        {
+          headers: {
+            "Content-Disposition": "attachment; filename=groove-library.json",
+            "Cache-Control": "no-store",
+          },
+        },
+      );
+    }
+    const sessions =
+      await sql`select id,user_agent,created_at,id=${session.id} as current from session where user_id=${user.id} and expires_at>now() order by created_at desc`;
+    const hidden =
+      await sql`select s.id,s.title from listener_signals l join songs s on s.id=l.song_id where l.user_id=${user.id} and l.hidden`;
+    return ok({ sessions, hidden, email: authOptions().email });
+  });
 }
-export function DELETE(req:NextRequest){
- return handle(async()=>{
- const {user,session}=await requireUser(req);
- const id=req.nextUrl.searchParams.get("id");
- if(!id||id===session.id)return fail("Use Sign out for this session");
- await sql`delete from session where user_id=${user.id} and id=${id}`;
- return ok({revoked:true});
- });
+export function DELETE(req: NextRequest) {
+  return handle(async () => {
+    const { user, session } = await requireUser(req);
+    const id = req.nextUrl.searchParams.get("id");
+    if (!id || id === session.id) return fail("Use Sign out for this session");
+    await sql`delete from session where user_id=${user.id} and id=${id}`;
+    return ok({ revoked: true });
+  });
 }

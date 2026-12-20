@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { jamSongs, jams } from "@/db/schema";
+import { jamSongs, jams, jamVotes } from "@/db/schema";
 import { fail, handle, ok } from "@/lib/api";
 import { requireUser } from "@/lib/session";
 import { addJamSong, getJamQueue, getSongById, isJamParticipant } from "@/lib/queries";
@@ -54,5 +54,24 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
 
     await db.delete(jamSongs).where(and(eq(jamSongs.id, body.itemId), eq(jamSongs.jamId, id)));
     return ok({ queue: await getJamQueue(id, session.user.id) });
+  });
+}
+
+export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  return handle(async () => {
+    const { user } = await requireUser(req);
+    const { id } = await params;
+    const { itemId, vote } = await req.json();
+    if (typeof itemId !== "string" || typeof vote !== "boolean") return fail("Invalid vote");
+    if (!(await isJamParticipant(id, user.id))) return fail("Join this Jam to vote", 403);
+    const [item] = await db
+      .select({ ended: jams.endedAt })
+      .from(jamSongs)
+      .innerJoin(jams, eq(jams.id, jamSongs.jamId))
+      .where(and(eq(jamSongs.id, itemId), eq(jamSongs.jamId, id)));
+    if (!item || item.ended) return fail("Queue item unavailable", 404);
+    if (vote) await db.insert(jamVotes).values({ itemId, userId: user.id }).onConflictDoNothing();
+    else await db.delete(jamVotes).where(and(eq(jamVotes.itemId, itemId), eq(jamVotes.userId, user.id)));
+    return ok({ voted: vote });
   });
 }

@@ -38,3 +38,11 @@ ALTER TABLE playlists ADD COLUMN IF NOT EXISTS description text NOT NULL DEFAULT
  ADD COLUMN IF NOT EXISTS folder text NOT NULL DEFAULT '',
  ADD COLUMN IF NOT EXISTS removed_at timestamptz;
 ALTER TABLE playlist_songs ADD COLUMN IF NOT EXISTS position int;
+
+ALTER TABLE listener_settings ADD COLUMN IF NOT EXISTS listenbrainz_token text,
+ ADD COLUMN IF NOT EXISTS listenbrainz_user text,
+ ADD COLUMN IF NOT EXISTS scrobble_enabled boolean NOT NULL DEFAULT false;
+
+ALTER TABLE listener_settings ADD COLUMN IF NOT EXISTS lastfm_session_key text,
+ ADD COLUMN IF NOT EXISTS lastfm_user text,
+ ADD COLUMN IF NOT EXISTS lastfm_enabled boolean NOT NULL DEFAULT false;

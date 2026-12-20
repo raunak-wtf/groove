@@ -1,0 +1,70 @@
+import { readFile, mkdir, writeFile, rename, unlink, readdir } from "node:fs/promises";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+
+export const prefixBytes = 512 * 1024;
+const dir = path.join(process.cwd(), "data", "intros-v1");
+const safe = /^[a-zA-Z0-9_-]{1,128}$/;
+const file = (id: string) => path.join(dir, id + ".intro");
+const headerBytes = 256;
+export async function readIntro(id: string) {
+  if (!safe.test(id)) return;
+  try {
+    const raw = await readFile(file(id));
+    const { type, total } = JSON.parse(raw.toString("utf8", 0, headerBytes).trim());
+    if (
+      !Number.isSafeInteger(total) ||
+      total <= prefixBytes ||
+      total > 32 * 1024 * 1024 ||
+      !/^audio\/[a-z0-9.+_-]+$/i.test(type) ||
+      raw.length !== prefixBytes + headerBytes
+    )
+      return;
+    return {
+      type: String(type),
+      total: Number(total),
+      data: new Uint8Array(raw.buffer, raw.byteOffset + headerBytes, prefixBytes),
+    };
+  } catch {
+    return;
+  }
+}
+export async function removeIntro(id: string) {
+  if (safe.test(id)) await unlink(file(id)).catch(() => {});
+}
+export async function pruneIntros(keep: Set<string>) {
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  for (const entry of await readdir(dir)) {
+    if (entry.endsWith(".intro") && !keep.has(entry.slice(0, -6))) await removeIntro(entry.slice(0, -6));
+  }
+}
+export async function saveIntro(id: string, r: Response) {
+  const type = r.headers.get("content-type")?.split(";")[0].trim() ?? "";
+  const total = Number(r.headers.get("content-range")?.split("/")[1]);
+  if (
+    !safe.test(id) ||
+    r.status !== 206 ||
+    !/^audio\/[a-z0-9.+_-]{1,80}$/i.test(type) ||
+    !Number.isSafeInteger(total) ||
+    total <= prefixBytes ||
+    total > 32 * 1024 * 1024 ||
+    r.headers.get("content-range") !== "bytes 0-" + (prefixBytes - 1) + "/" + total
+  ) {
+    await r.body?.cancel();
+    return false;
+  }
+  const data = new Uint8Array(await r.arrayBuffer());
+  if (data.length !== prefixBytes) return false;
+  const temp = file(id) + "." + randomUUID() + ".tmp";
+  try {
+    await writeFile(
+      temp,
+      Buffer.concat([Buffer.from(JSON.stringify({ type, total }).padEnd(headerBytes)), data]),
+      { mode: 0o600 },
+    );
+    await rename(temp, file(id));
+    return true;
+  } finally {
+    await unlink(temp).catch(() => {});
+  }
+}

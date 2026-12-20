@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { streamFile } from "../src/lib/stream-cache";
 
-const read = (id: string, range: string | null) =>
-  streamFile(id, range, new AbortController().signal);
+const read = (id: string, range: string | null) => streamFile(id, range, new AbortController().signal);
 
 test("a chunked intro and a shared continuation reproduce the source, including seeks", async (t) => {
   const bytes = Buffer.alloc(850000);
@@ -27,7 +26,10 @@ test("a chunked intro and a shared continuation reproduce the source, including 
   const head = await read(id, "bytes=0-524287");
   assert.deepEqual(Buffer.from(await head.arrayBuffer()), bytes.subarray(0, 524288));
   const streams = await Promise.all([read(id, "bytes=0-"), read(id, null), read(id, "bytes=0-")]);
-  assert.deepEqual(streams.map(r => r.status), [206, 200, 206]);
+  assert.deepEqual(
+    streams.map((r) => r.status),
+    [206, 200, 206],
+  );
   await streams[0].body!.cancel();
   for (const r of streams.slice(1)) assert.deepEqual(Buffer.from(await r.arrayBuffer()), bytes);
   const seek = await read(id, "bytes=524280-524300");
@@ -41,10 +43,15 @@ test("a chunked intro and a shared continuation reproduce the source, including 
 test("truncated streams are discarded and can be retried", async (t) => {
   const id = crypto.randomUUID();
   let count = 0;
-  t.mock.method(globalThis, "fetch", async () => new Response(++count === 1 ? "abc" : "abcd", {
-    status: 206,
-    headers: { "Content-Type": "audio/mpeg", "Content-Range": "bytes 0-3/4" },
-  }));
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async () =>
+      new Response(++count === 1 ? "abc" : "abcd", {
+        status: 206,
+        headers: { "Content-Type": "audio/mpeg", "Content-Range": "bytes 0-3/4" },
+      }),
+  );
   await assert.rejects((await read(id, "bytes=0-")).arrayBuffer());
   assert.equal(await (await read(id, "bytes=0-")).text(), "abcd");
   assert.equal(count, 2);
@@ -55,4 +62,49 @@ test("malformed identifiers and ranges never reach storage", async (t) => {
   assert.equal((await read("../test", null)).status, 400);
   assert.equal((await read("test", "bytes=0-2,8-9")).status, 416);
   assert.equal(remote.mock.callCount(), 0);
+});
+
+test("a server restart can serve the first bytes before storage resumes", async (t) => {
+  const { saveIntro, prefixBytes, removeIntro, readIntro } = await import("../src/lib/intro-cache");
+  const id = crypto.randomUUID();
+  const { mkdir } = await import("node:fs/promises");
+  await mkdir("data/intros-v1", { recursive: true });
+  t.after(() => removeIntro(id));
+  const total = prefixBytes + 4;
+  const intro = new Response(Buffer.alloc(prefixBytes, 65), {
+    status: 206,
+    headers: {
+      "content-range": "bytes 0-" + (prefixBytes - 1) + "/" + total,
+      "content-type": "audio/mpeg",
+    },
+  });
+  assert.equal(await saveIntro(id, intro), true);
+  assert.equal((await readIntro(id))?.total, total);
+  let resume!: (r: Response) => void;
+  const pending = new Promise<Response>((resolve) => {
+    resume = resolve;
+  });
+  const remote = t.mock.method(globalThis, "fetch", async (_: string, init: RequestInit) => {
+    assert.equal(new Headers(init.headers).get("range"), "bytes=" + prefixBytes + "-");
+    return pending;
+  });
+  const playback = await read(id, "bytes=0-");
+  assert.equal(playback.headers.get("X-Groove-Cache"), "prefix");
+  const reader = playback.body!.getReader();
+  const first = await reader.read();
+  assert.equal(first.value?.[0], 65);
+  resume(
+    new Response("rest", {
+      status: 206,
+      headers: { "content-range": "bytes " + prefixBytes + "-" + (total - 1) + "/" + total },
+    }),
+  );
+  let size = first.value!.length;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+  }
+  assert.equal(size, total);
+  assert.equal(remote.mock.callCount(), 1);
 });

@@ -61,6 +61,7 @@ async function handleMedia(req, url, event) {
   if (cached) return range ? sliceRange(cached, range) : cached;
 
   const network = await fetch(req);
+  if (/private|no-store/i.test(network.headers.get("cache-control") || "")) return network;
   const size = Number(network.headers.get("content-length"));
   const completeRange = network.status === 206 && size > 0 &&
     network.headers.get("content-range") === `bytes 0-${size - 1}/${size}`;

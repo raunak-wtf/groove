@@ -2,11 +2,23 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft, Copy, ListMusic, LogOut, Play, Plus, Search, Send, Trash2, Users } from "lucide-react";
+import {
+  ArrowLeft,
+  Copy,
+  ListMusic,
+  LogOut,
+  Play,
+  Plus,
+  Search,
+  Send,
+  Trash2,
+  Users,
+} from "lucide-react";
 import { api } from "@/lib/client";
 import { usePlayer, useToast } from "@/components/providers";
 import { Avatar } from "@/components/avatar";
 import { Artwork } from "@/components/artwork";
+import { QRCodeSVG } from "qrcode.react";
 import { Modal } from "@/components/modal";
 import { Spinner, EmptyState } from "@/components/skeletons";
 import { cn, formatDuration } from "@/lib/utils";
@@ -20,6 +32,7 @@ export default function JamRoomPage() {
   const { toast } = useToast();
   const { data: session } = useSession();
 
+  const [invite, setInvite] = useState(false);
   const [state, setState] = useState<JamStateDTO | null>(null);
   const [messages, setMessages] = useState<JamMessageDTO[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -84,6 +97,9 @@ export default function JamRoomPage() {
     const content = chatInput.trim();
     if (!content) return;
     setChatInput("");
+    await postMessage(content);
+  };
+  const postMessage = async (content: string) => {
     try {
       const res = await api<{ message: JamMessageDTO }>(`/api/jams/${id}/messages`, {
         method: "POST",
@@ -165,7 +181,10 @@ export default function JamRoomPage() {
   if (error) {
     return (
       <div className="space-y-4">
-        <button onClick={() => router.push("/jam")} className="flex items-center gap-2 text-midgrey hover:text-softwhite">
+        <button
+          onClick={() => router.push("/jam")}
+          className="flex items-center gap-2 text-midgrey hover:text-softwhite"
+        >
           <ArrowLeft className="h-4 w-4" /> Back to Jams
         </button>
         <EmptyState title="Can't open this jam" subtitle={error} />
@@ -207,7 +226,21 @@ export default function JamRoomPage() {
             >
               {state.code} <Copy className="h-3 w-3" />
             </button>
+            <button onClick={() => setInvite(true)} className="ml-2 text-cream underline">
+              Show QR
+            </button>
           </p>
+          <Modal open={invite} onClose={() => setInvite(false)} title="Invite friends">
+            {invite && (
+              <QRCodeSVG
+                value={location.origin + "/jam?code=" + encodeURIComponent(state.code)}
+                marginSize={4}
+                size={224}
+                className="mx-auto max-w-full rounded-xl"
+              />
+            )}
+            <p className="mt-4 text-center">Scan to join · {state.code}</p>
+          </Modal>
         </div>
         <span
           className={cn(
@@ -215,7 +248,12 @@ export default function JamRoomPage() {
             state.isPlaying ? "bg-brand-deep text-cream" : "bg-panel text-midgrey",
           )}
         >
-          <span className={cn("h-2 w-2 rounded-full", state.isPlaying ? "bg-cream groove-pulse" : "bg-midgrey")} />
+          <span
+            className={cn(
+              "h-2 w-2 rounded-full",
+              state.isPlaying ? "bg-cream groove-pulse" : "bg-midgrey",
+            )}
+          />
           {state.isPlaying ? "LIVE" : "PAUSED"}
         </span>
         <button
@@ -332,6 +370,25 @@ export default function JamRoomPage() {
                         <Play className="h-3 w-3" fill="currentColor" /> Play
                       </span>
                     )}
+                    <button
+                      aria-label={"Vote for " + item.song.title}
+                      aria-pressed={item.voted}
+                      className={cn("chip", item.voted && "primary")}
+                      onClick={async (e) => {
+                        e.stopPropagation();
+                        try {
+                          await api("/api/jams/" + id + "/songs", {
+                            method: "PATCH",
+                            body: JSON.stringify({ itemId: item.id, vote: !item.voted }),
+                          });
+                          await poll();
+                        } catch {
+                          toast("Could not update vote", "error");
+                        }
+                      }}
+                    >
+                      ↑ {item.votes}
+                    </button>
                     {(isHost || item.addedById === myId) && (
                       <button
                         onClick={(e) => {
@@ -382,15 +439,10 @@ export default function JamRoomPage() {
           </div>
           <div className="flex-1 space-y-3 overflow-y-auto px-5 py-4">
             {messages.length === 0 && (
-              <p className="pt-8 text-center text-sm text-midgrey">
-                No messages yet — say hi 👋
-              </p>
+              <p className="pt-8 text-center text-sm text-midgrey">No messages yet — say hi 👋</p>
             )}
             {messages.map((m) => (
-              <div
-                key={m.id}
-                className={cn("flex gap-2.5", m.userId === myId && "flex-row-reverse")}
-              >
+              <div key={m.id} className={cn("flex gap-2.5", m.userId === myId && "flex-row-reverse")}>
                 <Avatar name={m.userName} image={m.userImage} className="h-8 w-8" />
                 <div
                   className={cn(
@@ -408,6 +460,13 @@ export default function JamRoomPage() {
               </div>
             ))}
             <div ref={chatBottomRef} />
+          </div>
+          <div className="flex justify-evenly py-1">
+            {["❤️", "🔥", "👏", "🎶", "🪩"].map((emoji) => (
+              <button key={emoji} className="p-2 text-xl" onClick={() => void postMessage(emoji)}>
+                {emoji}
+              </button>
+            ))}
           </div>
           <form onSubmit={send} className="flex gap-2 border-t border-softwhite/10 p-3">
             <input
@@ -452,10 +511,17 @@ export default function JamRoomPage() {
                 onClick={() => pickSong(s)}
                 className="flex w-full items-center gap-3 rounded-2xl px-2 py-2 text-left transition-colors hover:bg-softwhite/5"
               >
-                <Artwork fileId={s.coverFileId} alt={s.title} className="h-11 w-11" rounded="rounded-xl" />
+                <Artwork
+                  fileId={s.coverFileId}
+                  alt={s.title}
+                  className="h-11 w-11"
+                  rounded="rounded-xl"
+                />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-semibold">{s.title}</p>
-                  <p className="truncate text-xs text-midgrey">{s.artists.map((a) => a.name).join(", ")}</p>
+                  <p className="truncate text-xs text-midgrey">
+                    {s.artists.map((a) => a.name).join(", ")}
+                  </p>
                 </div>
                 <span
                   className={cn(
@@ -463,7 +529,11 @@ export default function JamRoomPage() {
                     picking === "queue" ? "bg-cream text-ink" : "bg-softwhite/10 text-softwhite",
                   )}
                 >
-                  {picking === "queue" ? <Plus className="h-4 w-4" /> : <Play className="ml-0.5 h-4 w-4" fill="currentColor" />}
+                  {picking === "queue" ? (
+                    <Plus className="h-4 w-4" />
+                  ) : (
+                    <Play className="ml-0.5 h-4 w-4" fill="currentColor" />
+                  )}
                 </span>
               </button>
             ))}

@@ -30,8 +30,13 @@ export default function JamListPage() {
   const [joinCode, setJoinCode] = useState("");
   const [joinBusy, setJoinBusy] = useState(false);
 
-  const load = () => api<MyJams>("/api/jams").then((r) => setJams(r.jams)).catch(() => {});
+  const load = () =>
+    api<MyJams>("/api/jams")
+      .then((r) => setJams(r.jams))
+      .catch(() => {});
   useEffect(() => {
+    const invite = new URLSearchParams(location.search).get("code");
+    if (invite && /^[a-z0-9]{6}$/i.test(invite)) setJoinCode(invite.toUpperCase());
     load();
   }, []);
 

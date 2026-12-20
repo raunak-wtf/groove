@@ -16,7 +16,7 @@ export function SwRegister() {
 
     (async () => {
       const regs = await navigator.serviceWorker.getRegistrations().catch(() => []);
-      if (!isProd) {
+      if (!isProd || process.env.NEXT_PUBLIC_PRIVATE_MEDIA === "true") {
         for (const r of regs) {
           await r.unregister().catch(() => {});
         }
@@ -32,9 +32,9 @@ export function SwRegister() {
         /* caching is optional */
       });
       try {
-        const reg=await navigator.serviceWorker.ready;
-        reg.active?.postMessage({cap:Number(localStorage.getItem("groove-cap"))||512});
-      }catch{}
+        const reg = await navigator.serviceWorker.ready;
+        reg.active?.postMessage({ cap: Number(localStorage.getItem("groove-cap")) || 512 });
+      } catch {}
     })();
   }, []);
   return null;

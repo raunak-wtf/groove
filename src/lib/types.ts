@@ -62,6 +62,8 @@ export interface ParticipantDTO {
 }
 
 export interface JamQueueItem {
+  votes: number;
+  voted: boolean;
   id: string; // jam_songs row id
   position: number;
   addedById: string;

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Music4 } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
 import { Spinner } from "@/components/skeletons";
@@ -14,6 +14,18 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [options, setOptions] = useState({ email: false, google: false });
+  const [notice, setNotice] = useState("");
+  useEffect(() => {
+    fetch("/api/auth-options")
+      .then((r) => r.json())
+      .then(setOptions)
+      .catch(() => {});
+  }, []);
+  const destination = () => {
+    const next = new URLSearchParams(location.search).get("next") || "";
+    return /^\/(jam\?code=[a-zA-Z0-9-]+|collection\/[a-f0-9-]+)$/.test(next) ? next : "/home";
+  };
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
@@ -27,7 +39,7 @@ export default function LoginPage() {
       setError(error.message ?? "Could not sign in — check your email and password");
       return;
     }
-    router.replace("/home");
+    router.replace(destination());
   };
 
   return (
@@ -70,6 +82,46 @@ export default function LoginPage() {
           />
         </label>
 
+        {options.email && (
+          <button
+            className="text-sm text-cream"
+            type="button"
+            disabled={loading}
+            onClick={async () => {
+              if (!email.trim()) {
+                setError("Enter your email first.");
+                return;
+              }
+              setLoading(true);
+              setError(null);
+              setNotice("");
+              try {
+                const r = await authClient.requestPasswordReset({
+                  email: email.trim(),
+                  redirectTo: "/reset-password",
+                });
+                if (r.error) setError("Couldn’t request a reset. Please try again later.");
+                else setNotice("If this account exists, check your inbox for a reset link.");
+              } catch {
+                setError("Connection failed. Please try again.");
+              } finally {
+                setLoading(false);
+              }
+            }}
+          >
+            Forgot password?
+          </button>
+        )}
+        {notice && <p role="status">{notice}</p>}
+        {options.google && (
+          <button
+            type="button"
+            className="chip w-full"
+            onClick={() => authClient.signIn.social({ provider: "google", callbackURL: destination() })}
+          >
+            Continue with Google
+          </button>
+        )}
         {error && (
           <p className="rounded-xl border border-red-400/30 bg-red-400/10 px-4 py-2.5 text-sm text-red-200">
             {error}

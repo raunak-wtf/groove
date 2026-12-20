@@ -17,7 +17,9 @@ import { SkeletonCards, EmptyState } from "@/components/skeletons";
 
 interface HomeData {
   trending: SongDTO[];
-  mood:SongDTO[];onRepeat:SongDTO[];radar:SongDTO[];
+  mood: SongDTO[];
+  onRepeat: SongDTO[];
+  radar: SongDTO[];
   radio: SongDTO[];
   discover: SongDTO[];
   newReleases: SongDTO[];
@@ -41,13 +43,26 @@ export default function HomePage() {
   const [error, setError] = useState<string | null>(null);
   const { refreshKey } = useFeedVersion();
 
-  const [revision,setRevision]=useState(0);
-  useEffect(()=>{const refresh=()=>setRevision(n=>n+1);window.addEventListener("groove-feedback",refresh);return()=>window.removeEventListener("groove-feedback",refresh)},[]);
+  const [revision, setRevision] = useState(0);
   useEffect(() => {
-    api<HomeData>("/api/home?hour="+new Date().getHours())
-      .then(setData)
-      .catch((e) => setError((e as Error).message));
-  }, [refreshKey,revision]);
+    const refresh = () => setRevision((n) => n + 1);
+    window.addEventListener("groove-feedback", refresh);
+    return () => window.removeEventListener("groove-feedback", refresh);
+  }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    api<HomeData>("/api/home?hour=" + new Date().getHours(), { signal: controller.signal })
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setData(data);
+          setError(null);
+        }
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setError((e as Error).message);
+      });
+    return () => controller.abort();
+  }, [refreshKey, revision]);
 
   const name = session?.user?.name?.split(" ")[0] ?? "there";
   const hour = new Date().getHours();
@@ -80,7 +95,9 @@ export default function HomePage() {
             {label}
           </button>
         ))}
-        <button className="chip" onClick={()=>setRevision(n=>n+1)}>↻ Refresh</button>
+        <button className="chip" onClick={() => setRevision((n) => n + 1)}>
+          ↻ Refresh
+        </button>
       </nav>
       {view === "Home" &&
         (data ? (
@@ -98,12 +115,12 @@ export default function HomePage() {
           <Section title="Trending now">
             <SkeletonCards />
           </Section>
-          <Section title="Made for you">
+          <Section title="Your daily mix">
             <SkeletonCards />
           </Section>
         </div>
       ) : view !== "Home" ? (
-        <Section title={view === "Discover" ? "Fresh picks for you" : "Recently played"}>
+        <Section title={view === "Discover" ? "Weekly discovery" : "Recently played"}>
           {(() => {
             const list = view === "Discover" ? data.discover : data.recentPlays;
             return list.length ? (
@@ -146,7 +163,7 @@ export default function HomePage() {
             </Section>
           )}
           {data.forYou.length > 0 && (
-            <Section title="Made for you">
+            <Section title="Your daily mix">
               <Rail>
                 {data.forYou.map((s) => (
                   <SongCard key={s.id} song={s} queue={data.forYou} />
@@ -189,9 +206,21 @@ export default function HomePage() {
             </Section>
           )}
 
-          {[[hour<7||hour>20?"Late night mix":"Energy mix",data.mood],["On repeat",data.onRepeat],["New from artists you follow",data.radar]].map(([label,items])=>{
-            const tracks=items as SongDTO[];
-            return tracks?.length?<Section key={String(label)} title={String(label)}><Rail>{tracks.map(song=><SongCard key={song.id} song={song} queue={tracks}/>)}</Rail></Section>:null;
+          {[
+            [hour < 7 || hour > 20 ? "Late night mix" : "Energy mix", data.mood],
+            ["On repeat", data.onRepeat],
+            ["New from artists you follow", data.radar],
+          ].map(([label, items]) => {
+            const tracks = items as SongDTO[];
+            return tracks?.length ? (
+              <Section key={String(label)} title={String(label)}>
+                <Rail>
+                  {tracks.map((song) => (
+                    <SongCard key={song.id} song={song} queue={tracks} />
+                  ))}
+                </Rail>
+              </Section>
+            ) : null;
           })}
           {data.trending.length > 0 && (
             <Section title="Trending now">

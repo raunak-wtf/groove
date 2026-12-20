@@ -1,8 +1,7 @@
 /**
  * Persistent client-side lyrics cache.
  *
- * Lyrics are immutable for practical purposes (the server already persists
- * its own copy), so once fetched we keep them:
+ * Refresh lyrics after an hour so corrected timestamps replace old copies.
  *   • in memory for the session
  *   • in localStorage across sessions (LRU-capped)
  * "Not found" results are cached too (with a short TTL) so opening the
@@ -15,7 +14,8 @@ export interface LyricsData {
   source: string | null;
 }
 
-const LS_PREFIX = "groove-lyrics:";
+const LS_PREFIX = "groove-lyrics-v2:";
+const HIT_TTL_MS = 60 * 60 * 1000;
 const MAX_ENTRIES = 400;
 const MISS_TTL_MS = 30 * 60 * 1000; // re-try "no lyrics" answers after 30 min
 
@@ -27,8 +27,8 @@ function readLs(songId: string): (LyricsData & { at: number }) | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as LyricsData & { at: number };
     if (!parsed || typeof parsed.at !== "number") return null;
-    // expired miss → treat as absent
-    if (!parsed.lyrics && Date.now() - parsed.at > MISS_TTL_MS) {
+    // Expired positive and negative entries are both retried.
+    if (Date.now() - parsed.at > (parsed.lyrics ? HIT_TTL_MS : MISS_TTL_MS)) {
       localStorage.removeItem(LS_PREFIX + songId);
       return null;
     }
@@ -59,9 +59,7 @@ function evictIfNeeded(force = false) {
     if (k?.startsWith(LS_PREFIX)) ids.push(k.slice(LS_PREFIX.length));
   }
   if (ids.length <= MAX_ENTRIES && !force) return;
-  const entries = ids
-    .map((id) => ({ id, at: readLs(id)?.at ?? 0 }))
-    .sort((a, b) => a.at - b.at); // oldest first
+  const entries = ids.map((id) => ({ id, at: readLs(id)?.at ?? 0 })).sort((a, b) => a.at - b.at); // oldest first
   const excess = force ? Math.ceil(entries.length / 4) : entries.length - MAX_ENTRIES;
   for (const e of entries.slice(0, Math.max(0, excess))) {
     try {
@@ -76,7 +74,10 @@ function evictIfNeeded(force = false) {
 export function peekLyrics(songId: string): LyricsData | null {
   const m = mem.get(songId);
   if (m) {
-    if (!m.lyrics && Date.now() - m.at > MISS_TTL_MS) return null; // expired miss
+    if (Date.now() - m.at > (m.lyrics ? HIT_TTL_MS : MISS_TTL_MS)) {
+      mem.delete(songId);
+      return null;
+    }
     return m;
   }
   const ls = readLs(songId);
@@ -94,17 +95,34 @@ function store(songId: string, data: LyricsData) {
 }
 
 /** Cache-first lyrics fetch — the network is only hit on a true miss. */
+const pending = new Map<string, Promise<LyricsData | null>>();
 export async function getLyrics(songId: string): Promise<LyricsData | null> {
   const hit = peekLyrics(songId);
   if (hit) return hit;
+  const inflight = pending.get(songId);
+  if (inflight) return inflight;
+  const request = fetchLyrics(songId)
+    .then((data) => {
+      if (data && pending.get(songId) === request) store(songId, data);
+      return data;
+    })
+    .finally(() => {
+      if (pending.get(songId) === request) pending.delete(songId);
+    });
+  pending.set(songId, request);
+  return request;
+}
+async function fetchLyrics(songId: string) {
   try {
-    const res = await fetch(`/api/songs/${songId}/lyrics`).then((r) => r.json());
+    const response = await fetch(`/api/songs/${songId}/lyrics`);
+    if (!response.ok) return null;
+    const res = await response.json();
     const data: LyricsData = {
       lyrics: res?.lyrics ?? null,
       synced: !!res?.synced,
       source: res?.source ?? null,
     };
-    store(songId, data);
+
     return data;
   } catch {
     return null; // offline / error — not cached, retried on next open
@@ -113,6 +131,7 @@ export async function getLyrics(songId: string): Promise<LyricsData | null> {
 
 /** Drop a song's cached lyrics (admin edited them / force refresh). */
 export function dropLyrics(songId: string) {
+  pending.delete(songId);
   mem.delete(songId);
   try {
     localStorage.removeItem(LS_PREFIX + songId);

@@ -18,6 +18,7 @@ import { usePlayer } from "./providers";
 import { SeekBar } from "./seek-bar";
 import { Artwork } from "./artwork";
 import { Spinner } from "./skeletons";
+import { mediaUrl } from "@/lib/utils";
 import { warmStart } from "@/lib/media-cache";
 
 export function Spotlight({
@@ -40,48 +41,73 @@ export function Spotlight({
     const timer = setTimeout(() => void warmStart(song.audioFileId), 600);
     return () => clearTimeout(timer);
   }, [song, expanded, player.current]);
-  const banner=useRef<HTMLElement>(null);
-  useEffect(()=>{
-    const el=banner.current;
-    if(!el)return;
+  const banner = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = banner.current;
+    if (!el) return;
     el.style.removeProperty("background-color");
-    const img=el.querySelector("img");
-    if(!img||!img.src.startsWith(location.origin+"/"))return;
-    const repaint=()=>{
-      try{
-        const canvas=document.createElement("canvas");canvas.width=canvas.height=6;
-        const ctx=canvas.getContext("2d");if(!ctx)return;
-        ctx.drawImage(img,0,0,6,6);
-        const pixels=ctx.getImageData(0,0,6,6).data;
-        const rgb=[0,0,0];
-        for(let i=0;i<pixels.length;i+=4)for(let c=0;c<3;c++)rgb[c]+=pixels[i+c]/36;
-        el.style.backgroundColor="color-mix(in srgb, var(--color-primary) 60%, rgb("+rgb.map(n=>Math.round(n*.65)).join(" ")+"))";
-      }catch{}
+    const img = el.querySelector("img");
+    if (!img || !img.src.startsWith(location.origin + "/")) return;
+    const repaint = () => {
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 6;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return;
+        ctx.drawImage(img, 0, 0, 6, 6);
+        const pixels = ctx.getImageData(0, 0, 6, 6).data;
+        const rgb = [0, 0, 0];
+        for (let i = 0; i < pixels.length; i += 4)
+          for (let c = 0; c < 3; c++) rgb[c] += pixels[i + c] / 36;
+        el.style.backgroundColor =
+          "color-mix(in srgb, var(--color-primary) 60%, rgb(" +
+          rgb.map((n) => Math.round(n * 0.65)).join(" ") +
+          "))";
+      } catch {}
     };
-    if(img.complete)repaint();img.addEventListener("load",repaint);
-    return()=>img.removeEventListener("load",repaint);
-  },[song?.coverFileId]);
+    if (img.complete) repaint();
+    img.addEventListener("load", repaint);
+    return () => img.removeEventListener("load", repaint);
+  }, [song?.coverFileId]);
   if (!song) return null;
   const advance = (step: number) => {
     if (expanded) return step > 0 ? player.next() : player.prev();
     setIndex((index + step + tracks.length) % tracks.length);
   };
   return (
-    <section ref={banner}
+    <section
+      ref={banner}
       className={expanded ? "spotlight expanded" : "spotlight"}
       aria-label={expanded ? "Now playing" : "Featured tracks"}
     >
+      {expanded && song.coverFileId && (
+        <div
+          aria-hidden
+          className="art-wash"
+          style={{ backgroundImage: "url(" + JSON.stringify(mediaUrl(song.coverFileId)) + ")" }}
+        />
+      )}
       <Artwork className="bloom" fileId={song.coverFileId} alt={song.title} />
       <div className="spot-copy">
         <div className="spot-label">
-          {playing?<span className="meter"><i/><i/><i/></span>:<AudioLines size={18} />}
+          {playing ? (
+            <span className="meter">
+              <i />
+              <i />
+              <i />
+            </span>
+          ) : (
+            <AudioLines size={18} />
+          )}
           {expanded ? "Now playing" : "On rotation"}
         </div>
         <h2 title={song.title}>{song.title}</h2>
         <p>{song.primaryArtist.name}</p>
+        {expanded && <SeekBar key={song.id} />}
         <div className="spot-controls">
           <button
             className="main-play"
+            aria-label={playing ? "Pause" : "Play"}
             onClick={() => (active ? player.toggle() : player.playSong(song, tracks))}
           >
             {active && player.buffering ? (
@@ -91,7 +117,7 @@ export function Spotlight({
             ) : (
               <Play fill="currentColor" />
             )}
-            {playing ? "Pause" : "Play"}
+            {!expanded && (playing ? "Pause" : "Play")}
           </button>
           {[-1, 1].map((step) => (
             <button
@@ -106,7 +132,6 @@ export function Spotlight({
         </div>
         {expanded && (
           <>
-            <SeekBar key={song.id} />
             <div className="playback-options flex justify-between gap-1">
               <button aria-label="Lyrics" onClick={lyrics}>
                 <Captions size={20} /> <span>Lyrics</span>

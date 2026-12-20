@@ -1,8 +1,9 @@
+import { prefixBytes as PREFIX, readIntro, removeIntro } from "./intro-cache";
 import { readStoredFile } from "./storage";
 
 // Per-process cache for immutable media. A short prefix can outlive the full
 // recording, and every listener reads independently from the same fill.
-const PREFIX = 512 * 1024;
+
 const LIMIT = 128 * 1024 * 1024;
 const MAX_OBJECT = 32 * 1024 * 1024;
 type Entry = { data: Uint8Array; total: number; type: string };
@@ -89,6 +90,7 @@ function fill(key: string, entry: Entry, offset: number, upstream: Promise<Respo
     } catch {
       failure = true;
       if (offset) {
+        void removeIntro(key);
         // A rejected continuation must not poison retries.
         const head = entries.get(key + ":head");
         if (head) {
@@ -146,7 +148,12 @@ export async function streamFile(id: string, range: string | null, signal: Abort
     return new Response(null, { status: 416 });
 
   const headKey = id + ":head";
-  const hit = entries.get(id) ?? entries.get(headKey);
+  let hit = entries.get(id) ?? entries.get(headKey);
+  if (!hit && !pending.has(id) && (!range || range.startsWith("bytes=0-"))) {
+    const saved = await readIntro(id);
+    hit = entries.get(id) ?? entries.get(headKey) ?? saved;
+    if (saved && hit === saved) remember(headKey, saved);
+  }
   if (hit) {
     const [start, end] = bounds(range, hit.total);
     if (start > end || start >= hit.total)

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { rankMusic, lyricTerms, similarity, type Features } from "../src/lib/music-rank";
+import { mixRandom, rankMusic, lyricTerms, similarity, type Features } from "../src/lib/music-rank";
 import type { SongDTO } from "../src/lib/types";
 const profile = {
   genres: {},
@@ -64,5 +64,33 @@ test("replays are damped and small libraries can run out", () => {
   assert.deepEqual(
     rankMusic([seed], profile, ob, features, 10, ["a"], [], () => 0),
     [],
+  );
+});
+test("mix variation stays stable for the chosen UTC period", () => {
+  const mon = Date.UTC(2026, 11, 14),
+    day = 86400000;
+  assert.equal(mixRandom("a", "week", mon)(), mixRandom("a", "week", mon + 6 * day)());
+  assert.notEqual(mixRandom("a", "week", mon)(), mixRandom("a", "week", mon + 7 * day)());
+  assert.notEqual(mixRandom("a", "day", mon)(), mixRandom("a", "day", mon + day)());
+});
+test("negative feedback suppresses tracks and hidden songs never return in radio", () => {
+  const feedback = {
+    a: { id: "a", bonus: 10, hidden: true },
+    b: { id: "b", bonus: -3, hidden: false },
+    c: { id: "c", bonus: 1, hidden: false },
+  };
+  const picks = rankMusic(
+    [seed, close, far],
+    { ...profile, feedback },
+    ob,
+    features,
+    3,
+    [],
+    [],
+    () => 0,
+  );
+  assert.deepEqual(
+    picks.map((s) => s.id),
+    ["c", "b"],
   );
 });

@@ -24,7 +24,7 @@ const LyricsPanel = dynamic(() => import("./lyrics-panel").then((m) => m.LyricsP
 const QueuePanel = dynamic(() => import("./queue-panel").then((m) => m.QueuePanel));
 import { usePlayer, useToast } from "@/components/providers";
 import { api } from "@/lib/client";
-import {SoundControls} from "./sound-controls";
+import { SoundControls } from "./sound-controls";
 import { SlidersHorizontal } from "lucide-react";
 import { SeekBar } from "./seek-bar";
 import { Spinner } from "./skeletons";
@@ -38,7 +38,7 @@ export function PlayerBar() {
   const [panel, setPanel] = useState<"queue" | "playing" | "sound" | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    if (panel === "playing"||panel==="sound") dialog.current?.showModal();
+    if (panel === "playing" || panel === "sound") dialog.current?.showModal();
     else dialog.current?.close();
   }, [panel]);
   const [showLyrics, setShowLyrics] = useState(false);
@@ -80,25 +80,50 @@ export function PlayerBar() {
     }
   };
 
-  const touch=useRef<{x:number;y:number}|null>(null);
+  const touch = useRef<{ x: number; y: number } | null>(null);
   if (!song) return null;
   return (
-    <div className="player-dock" onTouchStart={e=>{
-      const item=e.touches[0];
-      touch.current=e.touches.length!==1||(e.target as HTMLElement).closest("input,.queue-panel,.lyrics-screen,.sound-sheet")?null:{x:item.clientX,y:item.clientY};
-    }} onTouchEnd={e=>{
-      const start=touch.current;touch.current=null;
-      if(!start)return;
-      const x=e.changedTouches[0].clientX-start.x,y=e.changedTouches[0].clientY-start.y;
-      if(Math.max(Math.abs(x),Math.abs(y))<65)return;
-      if(Math.abs(y)>Math.abs(x)){setPanel(y<0?"playing":null);}
-      else if(!player.jam){if(x<0)player.next();else player.prev();}
-      if(player.sound.haptics)navigator.vibrate?.(12);
-    }}>
+    <div
+      className="player-dock"
+      onTouchStart={(e) => {
+        const item = e.touches[0];
+        touch.current =
+          e.touches.length !== 1 ||
+          (e.target as HTMLElement).closest("input,.queue-panel,.lyrics-screen,.sound-sheet")
+            ? null
+            : { x: item.clientX, y: item.clientY };
+      }}
+      onTouchCancel={() => {
+        touch.current = null;
+      }}
+      onTouchEnd={(e) => {
+        const start = touch.current;
+        touch.current = null;
+        if (!start) return;
+        const x = e.changedTouches[0].clientX - start.x,
+          y = e.changedTouches[0].clientY - start.y;
+        if (Math.max(Math.abs(x), Math.abs(y)) < 65) return;
+        if (Math.abs(y) > Math.abs(x)) {
+          setShowLyrics(false);
+          setPanel(y < 0 ? "playing" : null);
+        } else if (!player.jam) {
+          if (x < 0) player.next();
+          else player.prev();
+        }
+        if (player.sound.haptics) navigator.vibrate?.(12);
+      }}
+    >
       <div className="mx-auto flex max-w-screen-2xl items-center gap-3 px-3 py-2.5 sm:gap-4 sm:px-4">
         {/* Track info */}
         <div className="flex min-w-0 flex-1 items-center gap-3 lg:w-64 lg:flex-none">
-          <button aria-label="Open now playing" onClick={() => setPanel("playing")} className="shrink-0">
+          <button
+            aria-label="Open now playing"
+            onClick={() => {
+              setShowLyrics(false);
+              setPanel("playing");
+            }}
+            className="shrink-0"
+          >
             <Artwork
               fileId={song.coverFileId}
               alt={song.title}
@@ -108,7 +133,10 @@ export function PlayerBar() {
           </button>
           <div className="min-w-0">
             <button
-              onClick={() => setPanel("playing")}
+              onClick={() => {
+                setShowLyrics(false);
+                setPanel("playing");
+              }}
               className="block max-w-full truncate text-sm font-semibold hover:underline"
             >
               {song.title}
@@ -262,10 +290,15 @@ export function PlayerBar() {
         </div>
       </div>
 
-      {showLyrics && <LyricsPanel onClose={() => setShowLyrics(false)} />}
+      {showLyrics && <LyricsPanel key={song.id} onClose={() => setShowLyrics(false)} />}
 
       {panel === "queue" && <QueuePanel close={() => setPanel(null)} />}
-      <dialog ref={dialog} className="player-dialog" onCancel={() => setPanel(null)}>
+      <dialog
+        ref={dialog}
+        className="player-dialog"
+        aria-label={panel === "sound" ? "Sound settings" : "Now playing"}
+        onCancel={() => setPanel(null)}
+      >
         <button
           className="absolute top-4 right-4 z-10 rounded-full bg-panel/30 p-2"
           aria-label="Close"
@@ -273,8 +306,23 @@ export function PlayerBar() {
         >
           <ChevronDown />
         </button>
-        {panel==="sound"&&<div className="sound-sheet pt-10"><SoundControls/><button className="chip m-4" onClick={()=>setPanel("playing")}>Back to track</button></div>}
-        {panel==="playing"&&<button className="absolute left-4 top-4 z-10 rounded-full bg-panel/40 p-2" aria-label="Sound settings" onClick={()=>setPanel("sound")}><SlidersHorizontal/></button>}
+        {panel === "sound" && (
+          <div className="sound-sheet pt-10">
+            <SoundControls />
+            <button className="chip m-4" onClick={() => setPanel("playing")}>
+              Back to track
+            </button>
+          </div>
+        )}
+        {panel === "playing" && (
+          <button
+            className="absolute left-4 top-4 z-10 rounded-full bg-panel/40 p-2"
+            aria-label="Sound settings"
+            onClick={() => setPanel("sound")}
+          >
+            <SlidersHorizontal />
+          </button>
+        )}
         {panel === "playing" && (
           <Spotlight
             tracks={player.queue}

@@ -15,8 +15,13 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
 
   useEffect(() => {
-    if (!isPending && !session) router.replace("/login");
-  }, [isPending, session, router]);
+    if (!isPending && !session)
+      router.replace(
+        pathname === "/jam" || pathname.startsWith("/collection/")
+          ? "/login?next=" + encodeURIComponent(pathname + location.search)
+          : "/login",
+      );
+  }, [isPending, session, router, pathname]);
 
   if (isPending || !session) {
     return (
