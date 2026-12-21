@@ -2,6 +2,7 @@ import { relations, sql } from "drizzle-orm";
 import {
   boolean,
   doublePrecision,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -406,3 +407,47 @@ export const jamVotes=pgTable("jam_votes",{
   itemId:uuid("item_id").notNull().references(()=>jamSongs.id,{onDelete:"cascade"}),
   userId:text("user_id").notNull().references(()=>user.id,{onDelete:"cascade"})
 },t=>[primaryKey({columns:[t.itemId,t.userId]})]);
+
+// Android handoff stores ordered references, never playback URLs or credentials.
+export const mobileQueue = pgTable("mobile_queue", {
+  userId: text("user_id").primaryKey().references(() => user.id, { onDelete: "cascade" }),
+  writer: text("writer").notNull(),
+  queue: jsonb("queue").notNull(),
+  currentIndex: integer("current_index").notNull(),
+  positionMs: integer("position_ms").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const mobileTracks = pgTable("mobile_tracks", {
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  videoId: text("video_id").notNull(),
+  title: text("title").notNull(),
+  artist: text("artist").notNull(),
+  duration: integer("duration").notNull(),
+  playedAt: timestamp("played_at", { withTimezone: true }),
+  likedAt: timestamp("liked_at", { withTimezone: true }),
+}, t => [primaryKey({ columns: [t.userId, t.videoId] })]);
+
+export const mobilePlaylistTracks = pgTable("mobile_playlist_tracks", {
+  playlistId: uuid("playlist_id").notNull().references(() => playlists.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull(),
+  videoId: text("video_id").notNull(),
+  addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  primaryKey({ columns: [t.playlistId, t.videoId] }),
+  foreignKey({ columns: [t.userId, t.videoId], foreignColumns: [mobileTracks.userId, mobileTracks.videoId] }).onDelete("cascade"),
+]);
+
+export const approvedRecordings = pgTable("approved_recordings", {
+  videoId: text("video_id").primaryKey(),
+  audioFileId: text("audio_file_id").notNull().unique(),
+  title: text("title").notNull(),
+  artist: text("artist").notNull(),
+  album: text("album"),
+  coverFileId: text("cover_file_id"),
+  avatarFileId: text("avatar_file_id"),
+  durationSec: integer("duration_sec").notNull(),
+  approvedBy: text("approved_by").notNull().references(() => user.id, { onDelete: "cascade" }),
+  publishedAt: timestamp("published_at", { withTimezone: true }),
+  songId: uuid("song_id").references(() => songs.id, { onDelete: "set null" }),
+});

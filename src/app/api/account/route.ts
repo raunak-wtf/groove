@@ -9,7 +9,7 @@ export function GET(req: NextRequest) {
     const { user, session } = await requireUser(req);
     if (req.nextUrl.searchParams.has("export")) {
       const uid = user.id;
-      const [likes, plays, follows, playlists, signals, profile, contacts] = await Promise.all([
+      const [likes, plays, follows, playlists, signals, profile, contacts, externalTracks, externalPlaylistTracks, queue] = await Promise.all([
         sql`select song_id from likes where user_id=${uid}`,
         sql`select song_id,played_at from plays where user_id=${uid} order by played_at desc`,
         sql`select artist_id from follows where user_id=${uid}`,
@@ -17,9 +17,12 @@ export function GET(req: NextRequest) {
         sql`select * from listener_signals where user_id=${uid}`,
         sql`select * from listener_settings where user_id=${uid}`,
         sql`select target_id from listener_follows where user_id=${uid}`,
+        sql`select video_id,title,artist,duration,played_at,liked_at from mobile_tracks where user_id=${uid}`,
+        sql`select m.playlist_id,p.name,m.video_id,m.added_at from mobile_playlist_tracks m join playlists p on p.id=m.playlist_id where m.user_id=${uid} and p.user_id=${uid}`,
+        sql`select queue,current_index,position_ms,updated_at from mobile_queue where user_id=${uid}`,
       ]);
       return Response.json(
-        { user, likes, plays, follows, playlists, signals, profile, contacts },
+        { user, likes, plays, follows, playlists, signals, profile, contacts, externalTracks, externalPlaylistTracks, queue },
         {
           headers: {
             "Content-Disposition": "attachment; filename=groove-library.json",
