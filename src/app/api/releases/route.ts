@@ -1,7 +1,7 @@
 import type {NextRequest} from "next/server";
-import {desc,eq} from "drizzle-orm";
+import {desc,eq,inArray} from "drizzle-orm";
 import {db} from "@/db";
-import {artists,releases} from "@/db/schema";
+import {artists,releases,songs} from "@/db/schema";
 import {handle,ok,fail} from "@/lib/api";
 import {requireUser,requireContentEditor} from "@/lib/session";
 import {listSongsByIds} from "@/lib/queries";
@@ -17,7 +17,10 @@ export function GET(req:NextRequest){
  }
  const list=await db.select({id:releases.id,title:releases.title,artist:artists.name,kind:releases.kind,year:releases.year,tracks:releases.tracks})
  .from(releases).innerJoin(artists,eq(artists.id,releases.artistId)).orderBy(desc(releases.year)).limit(500);
- return ok({releases:list});
+ const first = list.flatMap(r => r.tracks.slice(0,1));
+ const covers = first.length ? await db.select({id:songs.id,cover:songs.coverFileId}).from(songs).where(inArray(songs.id,first)) : [];
+ const byId = new Map(covers.map(s=>[s.id,s.cover]));
+ return ok({releases:list.map(r=>({...r,coverFileId:byId.get(r.tracks[0])??null}))});
  });
 }
 export function POST(req:NextRequest){

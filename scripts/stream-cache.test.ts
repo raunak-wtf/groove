@@ -108,3 +108,26 @@ test("a server restart can serve the first bytes before storage resumes", async 
   assert.equal(size, total);
   assert.equal(remote.mock.callCount(), 1);
 });
+
+test("native resume survives a proxy stripping Range and refuses a full-file restart", async (t) => {
+  const { mediaResponse } = await import("../src/lib/media-response");
+  const readAt = (offset: string) =>
+    mediaResponse(crypto.randomUUID(), null, offset, new AbortController().signal, false);
+  const source = t.mock.method(globalThis, "fetch", async (_: string, init: RequestInit) => {
+    assert.equal(new Headers(init.headers).get("range"), "bytes=23543901-");
+    return new Response("tail", {
+      status: 206,
+      headers: { "Content-Range": "bytes 23543901-23543904/23543905", "Content-Type": "audio/mpeg" },
+    });
+  });
+  const tail = await readAt("23543901");
+  assert.equal(tail.status, 200);
+  assert.equal(tail.headers.get("x-groove-range"), "bytes 23543901-23543904/23543905");
+  assert.equal(tail.headers.get("cloudflare-cdn-cache-control"), "no-store");
+  assert.equal(await tail.text(), "tail");
+  source.mock.mockImplementation(async () => new Response("full recording"));
+  assert.equal(await (await readAt("0")).text(), "full recording");
+  assert.equal((await readAt("23543901")).status, 502);
+  assert.equal((await readAt("-1")).status, 416);
+  assert.equal(source.mock.callCount(), 3);
+});

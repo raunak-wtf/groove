@@ -1,6 +1,6 @@
 "use client";
 
-import { Heart, Pause, Play } from "lucide-react";
+import { ListPlus, ExternalLink, Heart, Pause, Play } from "lucide-react";
 import Link from "next/link";
 import { usePlayer, useToast } from "@/components/providers";
 import { Artwork } from "@/components/artwork";
@@ -38,6 +38,51 @@ export function SongRow({
   const isCurrent = player.current?.id === song.id;
   const isPlayingThis = isCurrent && player.isPlaying;
 
+  if (song.id.startsWith("yt:"))
+    return (
+      <div
+        className={cn(
+          "flex items-center gap-3 rounded-2xl p-2 hover:bg-softwhite/5",
+          isCurrent && "bg-softwhite/8",
+        )}
+      >
+        <button
+          className="flex flex-1 min-w-0 items-center gap-3 text-left"
+          aria-label={(isPlayingThis ? "Pause " : "Play ") + song.title}
+          disabled={!!player.jam}
+          onClick={() => (isCurrent ? player.toggle() : player.playSong(song, queue))}
+        >
+          <Artwork fileId={song.coverFileId} alt="" rounded="rounded-xl" className="size-13 shrink-0" />
+          <span className="min-w-0">
+            <span className={cn("block truncate font-semibold", isCurrent && "text-cream")}>
+              {song.title}
+            </span>
+            <span className="block truncate text-sm text-midgrey">{song.primaryArtist.name} · YouTube</span>
+          </span>
+        </button>
+        <span className="hidden sm:block text-sm text-midgrey">
+          {song.durationSec > 0 && formatDuration(song.durationSec)}
+        </span>
+        <button
+          disabled={!!player.jam}
+          className="p-2"
+          aria-label="Add to queue"
+          onClick={() => player.enqueue(song)}
+        >
+          <ListPlus size={19} />
+        </button>
+        <a
+          className="p-2"
+          aria-label="Open on YouTube"
+          href={"https://www.youtube.com/watch?v=" + song.id.slice(3)}
+          target="_blank"
+          rel="noreferrer"
+        >
+          <ExternalLink size={17} />
+        </a>
+      </div>
+    );
+
   const like = async () => {
     if (liking) return;
     setLiking(true);
@@ -71,7 +116,14 @@ export function SongRow({
     >
       <button
         type="button"
-        onClick={() => (isPlayingThis ? player.toggle() : player.playSong(song, queue ?? [song]))}
+        onClick={() =>
+          isPlayingThis
+            ? player.toggle()
+            : player.playSong(
+                song,
+                player.jam ? queue?.filter((s) => !s.id.startsWith("yt:")) : (queue ?? [song]),
+              )
+        }
         className="relative shrink-0 cursor-pointer"
         aria-label={isPlayingThis ? `Pause ${song.title}` : `Play ${song.title}`}
       >

@@ -81,16 +81,17 @@ export function QueuePanel({ close }: { close: () => void }) {
   const song = player.current;
   if (!song) return null;
   const tracks = player.queue.slice(player.queue.findIndex((s) => s.id === song.id) + 1);
+  const hasExternal = [song,...tracks].some(t=>t.id.startsWith("yt:"));
   return (
     <aside className="queue-panel" aria-label="Play queue">
       <div className="flex items-center justify-between">
         <h2 className="text-2xl font-bold">Play queue</h2>
-        <button className="chip" onClick={()=>setSaving(!saving)}>Save</button>
+        <button className="chip" onClick={()=>hasExternal ? toast("Only Groove tracks can be saved to playlists.", "error") : setSaving(!saving)}>Save</button>
         <button className="p-3" onClick={close} aria-label="Close queue">
           <X />
         </button>
       </div>
-      {saving&&<form className="flex gap-2" onSubmit={async e=>{
+      {saving&&!hasExternal&&<form className="flex gap-2" onSubmit={async e=>{
         e.preventDefault();if(!name.trim())return;
         try{await api("/api/playlists",{method:"POST",body:JSON.stringify({name,songIds:[song,...tracks].map(t=>t.id)})});window.dispatchEvent(new Event("playlist-change"));setSaving(false);toast("Saved now playing and upcoming songs")}catch{toast("Couldn’t save queue","error")}
       }}><input autoFocus required className="field" maxLength={100} value={name} onChange={e=>setName(e.target.value)} placeholder="Playlist name"/><button className="chip primary">Create</button></form>}

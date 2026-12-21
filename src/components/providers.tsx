@@ -1,4 +1,5 @@
 "use client";
+import { playbackUrl } from "@/lib/music-source";
 
 import {
   createContext,
@@ -110,6 +111,7 @@ export interface PlayerApi {
   isPlaying: boolean;
   enqueue: (song: SongDTO, next?: boolean) => void;
   buffering: boolean;
+  videoFallback: string | null;
   setUpcoming: (songs: SongDTO[]) => void;
   shuffleUpcoming: () => void;
   repeatOne: boolean;
@@ -200,6 +202,7 @@ export function PlayerProvider({ children, userId }: { children: ReactNode; user
   const { toast } = useToast();
   const [repeatOne, setRepeatOne] = useState(false);
   const toggleRepeat = useCallback(() => setRepeatOne((old) => !old), []);
+  const [videoFallback,setVideoFallback] = useState<string|null>(null);
   const [buffering, setBuffering] = useState(false);
   const [clock] = useState(createPlaybackClock);
   const setPosition = clock.set;
@@ -271,12 +274,12 @@ export function PlayerProvider({ children, userId }: { children: ReactNode; user
         if (ranges.start(i) > audio.currentTime) continue;
         if (ranges.end(i) >= audio.duration - 0.25) {
           audio.removeEventListener("timeupdate", warmNext);
-          desk.prepare(`/api/cdn/files/${nextSong.audioFileId}`);
+          desk.prepare(playbackUrl(nextSong));
           break;
         }
         if (!warmed && ranges.end(i) - audio.currentTime > 15) {
           warmed = true;
-          void warmStart(nextSong.audioFileId);
+          if (!nextSong.id.startsWith("yt:")) void warmStart(nextSong.audioFileId);
         }
       }
     };
@@ -288,10 +291,10 @@ export function PlayerProvider({ children, userId }: { children: ReactNode; user
      panel can use a cached result or join an existing request. */
   useEffect(() => {
     if (!current) return;
-    void getLyrics(current.id);
+    if (!current.id.startsWith("yt:")) void getLyrics(current.id);
     if (jam || sound.saver) return;
     const idx = queue.findIndex((s) => s.id === current.id);
-    for (const s of queue.slice(idx + 1, idx + 3)) void getLyrics(s.id);
+    for (const s of queue.slice(idx + 1, idx + 3)) if (!s.id.startsWith("yt:")) void getLyrics(s.id);
   }, [current, queue, jam, sound.saver]);
 
   const ensureAudio = useCallback(() => {
@@ -420,7 +423,7 @@ export function PlayerProvider({ children, userId }: { children: ReactNode; user
               ? resume
               : 0;
           audio.preload = "none";
-          audio.src = `/api/cdn/files/${track.audioFileId}`;
+          audio.src = playbackUrl(track);
           audio.currentTime = time;
           activeId.current = track.id;
           setQueue(list);
@@ -492,7 +495,7 @@ export function PlayerProvider({ children, userId }: { children: ReactNode; user
       const fadeSeconds = settings.automix && settings.fade === 0 ? 4 : settings.fade;
       const a = desk.advance(
         old,
-        `/api/cdn/files/${song.audioFileId}`,
+        playbackUrl(song),
         !jamRef.current && remaining > 0 && remaining <= fadeSeconds + 0.1 && fadeSeconds > 0
           ? remaining
           : 0,
@@ -512,9 +515,10 @@ export function PlayerProvider({ children, userId }: { children: ReactNode; user
         } catch {
           toast("Audio effects unavailable", "error");
         }
+      setVideoFallback(null);
       activeId.current = song.id;
       a.preload = "auto";
-      const src = `/api/cdn/files/${song.audioFileId}`;
+      const src = playbackUrl(song);
       if (a.getAttribute("src") !== src || a.error) {
         setDuration(playableDuration(song.durationSec));
         a.src = src;
@@ -647,7 +651,7 @@ export function PlayerProvider({ children, userId }: { children: ReactNode; user
   const radio = useRef<{ list: SongDTO[]; result: Promise<SongDTO[]> } | null>(null);
   const requestRadio = useCallback((list: SongDTO[]) => {
     if (radio.current?.list === list) return radio.current.result;
-    const ids = list.slice(-100).map((s) => s.id);
+    const ids = list.filter(s=>!s.id.startsWith("yt:")).slice(-100).map((s) => s.id);
     const params = new URLSearchParams({ limit: "10", exclude: ids.join(","), seed: ids.at(-1) ?? "" });
     const result = fetch("/api/recommendations?" + params)
       .then(async (res) => {
@@ -703,7 +707,7 @@ export function PlayerProvider({ children, userId }: { children: ReactNode; user
       const a = audioRef.current;
       if (
         !automatic &&
-        current &&
+        current && !current.id.startsWith("yt:") &&
         a &&
         !jamRef.current &&
         a.currentTime > 0 &&
@@ -892,7 +896,7 @@ export function PlayerProvider({ children, userId }: { children: ReactNode; user
     return () => clearInterval(timer);
   }, [current, isPlaying, duration, sound.speed]);
   useEffect(() => {
-    if (!current || jam || !queue.length) return;
+    if (!current || current.id.startsWith("yt:") || jam || !queue.length) return;
     let disposed = false,
       busy = false;
     const audio = ensureAudio();
@@ -908,7 +912,7 @@ export function PlayerProvider({ children, userId }: { children: ReactNode; user
           body: JSON.stringify({
             id: current.id,
             position: audio.currentTime,
-            queue: list.map((s) => s.id),
+            queue: list.filter(s=>!s.id.startsWith("yt:")).map((s) => s.id),
             name: navigator.platform || "Web browser",
             playing: !audio.paused,
           }),
@@ -1002,9 +1006,9 @@ export function PlayerProvider({ children, userId }: { children: ReactNode; user
         left > 0 &&
         left <= Math.min(fadeSeconds, a.duration / 2) &&
         incoming.getAttribute("src") ===
-          `/api/cdn/files/${queue[queue.findIndex((s) => s.id === activeId.current) + 1]?.audioFileId}`
+          playbackUrl(queue[queue.findIndex((s) => s.id === activeId.current) + 1])
       ) {
-        if (activeId.current)
+        if (activeId.current && !activeId.current.startsWith("yt:"))
           void fetch("/api/signals", {
             method: "POST",
             headers: { "content-type": "application/json" },
@@ -1016,7 +1020,7 @@ export function PlayerProvider({ children, userId }: { children: ReactNode; user
 
     const onEnd = () => {
       if (a !== audioRef.current) return;
-      if (activeId.current)
+      if (activeId.current && !activeId.current.startsWith("yt:"))
         void fetch("/api/signals", {
           method: "POST",
           headers: { "content-type": "application/json" },
@@ -1046,12 +1050,13 @@ export function PlayerProvider({ children, userId }: { children: ReactNode; user
     const ready = () => {
       if (a !== audioRef.current) return;
       setBuffering(false);
+      setVideoFallback(null);
       const id = activeId.current;
       if (id && startupRef.current?.id === id) {
         startupMsRef.current = Math.round(performance.now() - startupRef.current.at);
         startupRef.current = null;
       }
-      if (id && id !== lastCountedRef.current) {
+      if (id && !id.startsWith("yt:") && id !== lastCountedRef.current) {
         lastCountedRef.current = id;
         fetch(`/api/songs/${id}/play`, { method: "POST" }).catch(() => {});
       }
@@ -1084,7 +1089,10 @@ export function PlayerProvider({ children, userId }: { children: ReactNode; user
         return;
       }
       onPause();
-      toast("Couldn’t load this track. Press play to retry.", "error");
+      if (activeId.current?.startsWith("yt:")) {
+        if (startupRef.current?.id === activeId.current) setVideoFallback(activeId.current);
+        else toast("Audio unavailable. Open YouTube from the player or skip this track.", "error");
+      } else toast("Couldn’t load this track. Press play to retry.", "error");
     };
     window.addEventListener("online", retry);
     if (!a.paused && a.readyState >= 3) ready();
@@ -1173,6 +1181,7 @@ export function PlayerProvider({ children, userId }: { children: ReactNode; user
       repeatOne,
       toggleRepeat,
       buffering,
+      videoFallback,
       enqueue,
       duration,
       volume,
@@ -1205,6 +1214,7 @@ export function PlayerProvider({ children, userId }: { children: ReactNode; user
       repeatOne,
       toggleRepeat,
       buffering,
+      videoFallback,
       enqueue,
       duration,
       volume,

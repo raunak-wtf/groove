@@ -76,8 +76,8 @@ export default function TrackPage() {
   return (
     <div className="space-y-10">
       {/* hero */}
-      <div className="flex flex-col items-center gap-6 rounded-3xl border border-ink/40 bg-panel p-6 sm:flex-row sm:p-8">
-        <Artwork fileId={song.coverFileId} alt={song.title} className="aspect-square w-full sm:w-56" />
+      <div className="record-hero">
+        <Artwork fileId={song.coverFileId} alt={song.title} className="record-cover aspect-square" />
         <div className="min-w-0 flex-1 text-center sm:text-left">
           <p className="text-xs font-semibold tracking-wide text-midgrey uppercase">Track</p>
           <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">{song.title}</h1>

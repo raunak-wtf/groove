@@ -9,3 +9,7 @@ data/
 next-env.d.ts
 
 groove-android/
+
+/music-engine/.gradle/
+/music-engine/.kotlin/
+/music-engine/build/

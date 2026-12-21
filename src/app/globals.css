@@ -383,12 +383,17 @@ main > div > h1.text-5xl {
   -webkit-mask-size: 24px 12px;
   mask-size: 24px 12px;
 }
+.wave:has(.moving)::before { left: min(100%, max(36px, var(--progress))); }
 .wave .moving {
+  width: 100%;
+  background: linear-gradient(to right, var(--color-cream) var(--progress), #c5b6ff99 var(--progress));
+  clip-path: inset(0 max(0px, min(calc(100% - 36px), calc(100% - var(--progress)))) 0 0);
   animation: flow 1s linear infinite;
 }
 @keyframes flow {
   to {
-    background-position: -24px 0;
+    -webkit-mask-position: -24px 0;
+    mask-position: -24px 0;
   }
 }
 .wave::after {
@@ -733,4 +738,56 @@ body:has(.lyrics-screen) main {visibility:hidden}
 }
 .lyric-word.karaoke[data-sung="true"] {
   color: transparent;
+}
+
+/* Floating transport and navigation share the artwork tint and touch geometry. */
+@keyframes cover-enter {
+  from { opacity: .4; transform: translateY(10px) scale(.96) }
+  to { opacity: 1; transform: translateY(0) scale(1) }
+}
+.record-hero, .spotlight.expanded .bloom, .player-dialog[open] .spot-copy {
+  animation: cover-enter .34s cubic-bezier(.2,.8,.2,1);
+}
+.record-hero {
+  display:flex; align-items:center; gap:clamp(22px,4vw,58px);
+  padding:clamp(22px,4vw,54px); border-radius:36px;
+  background:radial-gradient(ellipse at 10% 100%,#8371ef66,transparent 67%),var(--color-panel);
+}
+.record-hero .record-cover {
+  width:clamp(180px,26vw,340px); flex:none; border-radius:24px;
+  box-shadow:0 20px 38px #10093955;
+}
+.record-hero h1 { font-size:clamp(2rem,4vw,4rem); letter-spacing:-.04em; line-height:1.08; overflow-wrap:anywhere }
+.record-hero .chip { min-height:48px; margin-top:12px }
+.record-tile > div { transition:transform .24s ease; border-radius:22px }
+.record-tile:hover > div { transform:translateY(-4px) }
+.record-tile b { font-size:1.1rem }
+.record-tile p { color:var(--color-midgrey); font-size:.86rem }
+.player-dock [aria-label="Open now playing"] > div { border-radius:50% }
+.player-dock button { transition:background-color .2s, border-radius .26s, transform .2s }
+.player-dock button[aria-label="Pause"] { border-radius:15px }
+.player-dock button:active, .mobile-nav > :active { transform:scale(.93) }
+.spotlight.expanded .playback-options { padding:6px; border-radius:40px; background:#140f353d; border:1px solid #ffffff1a }
+@media (max-width:639px) {
+  .record-hero { flex-direction:column; text-align:center }
+  .record-hero .record-cover { width:min(78%,310px) }
+}
+@media (max-width:767px) {
+  .mobile-nav {
+    inset:auto 0 calc(10px + env(safe-area-inset-bottom)); margin-inline:auto;
+    width:min(calc(100% - 28px),440px); border-radius:99px; padding:6px;
+    box-shadow:0 6px 22px #10093055; border:1px solid #c9beff40;
+  }
+  .mobile-nav > * {
+    display:flex; align-items:center; justify-content:center; border-radius:40px;
+    height:48px; min-width:0; transition:flex .25s,background-color .25s,transform .2s;
+  }
+  .mobile-nav svg { padding:0; flex:none }
+  .mobile-nav > [aria-current], .mobile-nav > [aria-expanded=true] {
+    flex:1.85; background:var(--color-cream); color:var(--color-ink); gap:5px;
+  }
+  .mobile-nav > :not([aria-current],[aria-expanded=true]) span { position:absolute; clip-path:inset(50%); width:1px; overflow:hidden }
+  .player-dock { inset:auto 10px calc(80px + env(safe-area-inset-bottom)); border-radius:32px; --dock-clearance:calc(182px + env(safe-area-inset-bottom)) }
+  .player-dock > div:first-child { padding-inline:12px }
+  .player-dock > div:first-child .seek { left:22px; width:calc(100% - 44px) }
 }

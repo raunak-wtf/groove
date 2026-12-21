@@ -57,8 +57,7 @@ export function Spotlight({
         ctx.drawImage(img, 0, 0, 6, 6);
         const pixels = ctx.getImageData(0, 0, 6, 6).data;
         const rgb = [0, 0, 0];
-        for (let i = 0; i < pixels.length; i += 4)
-          for (let c = 0; c < 3; c++) rgb[c] += pixels[i + c] / 36;
+        for (let i = 0; i < pixels.length; i += 4) for (let c = 0; c < 3; c++) rgb[c] += pixels[i + c] / 36;
         el.style.backgroundColor =
           "color-mix(in srgb, var(--color-primary) 60%, rgb(" +
           rgb.map((n) => Math.round(n * 0.65)).join(" ") +
@@ -87,7 +86,7 @@ export function Spotlight({
           style={{ backgroundImage: "url(" + JSON.stringify(mediaUrl(song.coverFileId)) + ")" }}
         />
       )}
-      <Artwork className="bloom" fileId={song.coverFileId} alt={song.title} />
+      <Artwork key={song.id} className="bloom" fileId={song.coverFileId} alt={song.title} />
       <div className="spot-copy">
         <div className="spot-label">
           {playing ? (
@@ -133,9 +132,20 @@ export function Spotlight({
         {expanded && (
           <>
             <div className="playback-options flex justify-between gap-1">
-              <button aria-label="Lyrics" onClick={lyrics}>
-                <Captions size={20} /> <span>Lyrics</span>
-              </button>
+              {song.id.startsWith("yt:") ? (
+                <a
+                  className="chip"
+                  target="_blank"
+                  rel="noreferrer"
+                  href={"https://www.youtube.com/watch?v=" + song.id.slice(3)}
+                >
+                  YouTube ↗
+                </a>
+              ) : (
+                <button aria-label="Lyrics" onClick={lyrics}>
+                  <Captions size={20} /> <span>Lyrics</span>
+                </button>
+              )}
               {!player.jam && (
                 <>
                   <button

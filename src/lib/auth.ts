@@ -1,3 +1,4 @@
+import { configuredOrigins } from "./origins";
 import { APIError } from "better-auth/api";
 import { authOptions } from "./auth-options";
 import { betterAuth } from "better-auth";
@@ -91,7 +92,7 @@ export const auth = betterAuth({
     // Expo Go dev server + custom origins via env (native clients send this Origin header)
     "http://localhost:8081",
     "exp://localhost:8081",
-    ...(process.env.APP_ORIGINS ?? "").split(",").filter(Boolean),
+    ...configuredOrigins(),
   ],
   databaseHooks: {
     user: {

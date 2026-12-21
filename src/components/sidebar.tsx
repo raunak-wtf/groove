@@ -4,11 +4,15 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  Disc3,ChartNoAxesColumn,ContactRound,SlidersHorizontal,AudioLines,
+  Disc3,
+  ChartNoAxesColumn,
+  ContactRound,
+  SlidersHorizontal,
+  AudioLines,
   Menu,
   Heart,
-  Home,
-  Library,
+  House,
+  LibraryBig,
   LogOut,
   Music4,
   Search,
@@ -21,16 +25,16 @@ import { RoleBadge } from "@/components/role-badge";
 import { cn } from "@/lib/utils";
 
 const NAV = [
-  { href: "/home", label: "Home", icon: Home },
+  { href: "/home", label: "Home", icon: House },
   { href: "/search", label: "Search", icon: Search },
   { href: "/artists", label: "Artists", icon: Users2 },
-  { href: "/library", label: "Library", icon: Library },
-  {href:"/albums",label:"Albums",icon:Disc3},
+  { href: "/library", label: "Library", icon: LibraryBig },
+  { href: "/albums", label: "Albums", icon: Disc3 },
   { href: "/jam", label: "Jam", icon: AudioLines },
   { href: "/blend", label: "Blend", icon: Heart },
-  {href:"/friends",label:"Friends",icon:ContactRound},
-  {href:"/recap",label:"Recap",icon:ChartNoAxesColumn},
-  {href:"/settings",label:"Settings",icon:SlidersHorizontal},
+  { href: "/friends", label: "Friends", icon: ContactRound },
+  { href: "/recap", label: "Recap", icon: ChartNoAxesColumn },
+  { href: "/settings", label: "Settings", icon: SlidersHorizontal },
 ];
 
 export function Sidebar() {
@@ -50,14 +54,14 @@ export function Sidebar() {
         {NAV.filter(({ href }) => ["/home", "/library", "/search", "/jam"].includes(href)).map(
           ({ href, icon: Icon, label }) => (
             <Link key={href} href={href} aria-current={pathname.startsWith(href) ? "page" : undefined}>
-              <Icon size={21} />
-              {label}
+              <Icon size={22} strokeWidth={pathname.startsWith(href) ? 2.6 : 1.9} />
+              <span>{label}</span>
             </Link>
           ),
         )}
         <button aria-expanded={open} onClick={() => setOpen(!open)}>
           <Menu size={21} />
-          More
+          <span>More</span>
         </button>
       </nav>
       {open && (
@@ -92,9 +96,7 @@ export function Sidebar() {
                 href={href}
                 className={cn(
                   "flex items-center gap-3 rounded-full px-3 py-2.5 font-semibold transition-colors",
-                  active
-                    ? "bg-cream text-ink"
-                    : "text-midgrey hover:bg-softwhite/5 hover:text-softwhite",
+                  active ? "bg-cream text-ink" : "text-midgrey hover:bg-softwhite/5 hover:text-softwhite",
                 )}
                 title={label}
               >
@@ -123,9 +125,7 @@ export function Sidebar() {
                   href={href}
                   className={cn(
                     "flex items-center gap-3 rounded-full px-3 py-2.5 font-semibold transition-colors",
-                    active
-                      ? "bg-cream text-ink"
-                      : "text-midgrey hover:bg-softwhite/5 hover:text-softwhite",
+                    active ? "bg-cream text-ink" : "text-midgrey hover:bg-softwhite/5 hover:text-softwhite",
                   )}
                   title={label}
                 >

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  ExternalLink,
   ListMusic,
   ChevronDown,
   Captions,
@@ -35,10 +36,10 @@ import { cn } from "@/lib/utils";
 export function PlayerBar() {
   const player = usePlayer();
   const { toast } = useToast();
-  const [panel, setPanel] = useState<"queue" | "playing" | "sound" | null>(null);
+  const [panel, setPanel] = useState<"queue" | "playing" | "sound" | "video" | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    if (panel === "playing" || panel === "sound") dialog.current?.showModal();
+    if (panel === "playing" || panel === "sound" || panel === "video") dialog.current?.showModal();
     else dialog.current?.close();
   }, [panel]);
   const [showLyrics, setShowLyrics] = useState(false);
@@ -59,6 +60,12 @@ export function PlayerBar() {
     setPanel(null);
   }, [path]);
   const song = player.current;
+  useEffect(() => {
+    if (player.videoFallback && player.videoFallback === song?.id && !player.isPlaying) {
+      setShowLyrics(false);
+      setPanel("video");
+    } else setPanel((previous) => (previous === "video" ? null : previous));
+  }, [player.videoFallback, song?.id, player.isPlaying]);
   // like state for the current song
   const [liked, setLiked] = useState(false);
   useEffect(() => {
@@ -124,12 +131,7 @@ export function PlayerBar() {
             }}
             className="shrink-0"
           >
-            <Artwork
-              fileId={song.coverFileId}
-              alt={song.title}
-              className="h-11 w-11"
-              rounded="rounded-xl"
-            />
+            <Artwork fileId={song.coverFileId} alt={song.title} className="h-11 w-11" rounded="rounded-xl" />
           </button>
           <div className="min-w-0">
             <button
@@ -142,23 +144,35 @@ export function PlayerBar() {
               {song.title}
             </button>
             <Link
-              href={`/artists/${song.primaryArtist.id}`}
+              href={song.id.startsWith("yt:") ? "/search" : `/artists/${song.primaryArtist.id}`}
               className="block truncate text-xs text-midgrey"
             >
               {song.primaryArtist.name}
             </Link>
           </div>
-          <button
-            type="button"
-            onClick={toggleLike}
-            aria-label={liked ? "Unlike" : "Like"}
-            className={cn(
-              "ml-1 shrink-0 rounded-full p-1.5",
-              liked ? "text-cream" : "text-midgrey hover:text-softwhite",
-            )}
-          >
-            <Heart className="h-4 w-4" fill={liked ? "currentColor" : "none"} />
-          </button>
+          {song.id.startsWith("yt:") ? (
+            <a
+              href={"https://www.youtube.com/watch?v=" + song.id.slice(3)}
+              target="_blank"
+              rel="noreferrer"
+              className="p-2"
+              aria-label="Open on YouTube"
+            >
+              <ExternalLink size={18} />
+            </a>
+          ) : (
+            <button
+              type="button"
+              onClick={toggleLike}
+              aria-label={liked ? "Unlike" : "Like"}
+              className={cn(
+                "ml-1 shrink-0 rounded-full p-1.5",
+                liked ? "text-cream" : "text-midgrey hover:text-softwhite",
+              )}
+            >
+              <Heart className="h-4 w-4" fill={liked ? "currentColor" : "none"} />
+            </button>
+          )}
         </div>
 
         {/* Controls + progress */}
@@ -221,7 +235,7 @@ export function PlayerBar() {
               setShowLyrics(!showLyrics);
             }}
             aria-label="Show lyrics"
-            disabled={!song}
+            disabled={!song || song.id.startsWith("yt:")}
             className={cn(
               "rounded-full p-1.5 transition-colors hover:text-softwhite disabled:opacity-30",
               song?.hasLyrics ? "text-cream" : "text-midgrey",
@@ -254,11 +268,7 @@ export function PlayerBar() {
                   : "Listening in a jam — the host controls playback"
               }
             >
-              {player.jam.isHost ? (
-                <Radio className="h-3.5 w-3.5" />
-              ) : (
-                <ListMusic className="h-3.5 w-3.5" />
-              )}
+              {player.jam.isHost ? <Radio className="h-3.5 w-3.5" /> : <ListMusic className="h-3.5 w-3.5" />}
               <span className="hidden max-w-24 truncate sm:block">{player.jam.name}</span>
               <span className="h-1.5 w-1.5 rounded-full bg-cream groove-pulse" />
             </span>
@@ -290,7 +300,9 @@ export function PlayerBar() {
         </div>
       </div>
 
-      {showLyrics && <LyricsPanel key={song.id} onClose={() => setShowLyrics(false)} />}
+      {showLyrics && !song.id.startsWith("yt:") && (
+        <LyricsPanel key={song.id} onClose={() => setShowLyrics(false)} />
+      )}
 
       {panel === "queue" && <QueuePanel close={() => setPanel(null)} />}
       <dialog
@@ -306,6 +318,39 @@ export function PlayerBar() {
         >
           <ChevronDown />
         </button>
+        {panel === "video" && song.id === player.videoFallback && (
+          <div className="mx-auto max-w-2xl space-y-5 px-5 pt-16">
+            <h2 className="text-2xl font-bold">{song.title}</h2>
+            <p>YouTube player</p>
+            <iframe
+              className="aspect-video w-full rounded-3xl border-0"
+              title={song.title}
+              src={"https://www.youtube-nocookie.com/embed/" + song.id.slice(3) + "?autoplay=1&playsinline=1"}
+              referrerPolicy="strict-origin-when-cross-origin"
+              allow="autoplay; encrypted-media; picture-in-picture"
+              allowFullScreen
+            />
+            <div className="flex gap-3">
+              <a
+                className="chip"
+                href={"https://www.youtube.com/watch?v=" + song.id.slice(3)}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Open YouTube
+              </a>
+              <button
+                className="chip primary"
+                onClick={() => {
+                  setPanel(null);
+                  player.next();
+                }}
+              >
+                Skip track
+              </button>
+            </div>
+          </div>
+        )}
         {panel === "sound" && (
           <div className="sound-sheet pt-10">
             <SoundControls />

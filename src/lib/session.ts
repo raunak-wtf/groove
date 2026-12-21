@@ -1,19 +1,11 @@
+import { acceptsWriteOrigin } from "./origins";
 import type { NextRequest } from "next/server";
 import { auth, isAdmin, isEditor, isSuperAdmin, isUserViewer, isViewer, type Session } from "@/lib/auth";
 
 // Let Better Auth validate revocation before accessing private account data.
 export async function getApiSession(req: NextRequest): Promise<Session | null> {
   if (req.headers.has("cookie") && !["GET", "HEAD", "OPTIONS"].includes(req.method)) {
-    const origin = req.headers.get("origin");
-    const trusted = [
-      process.env.BETTER_AUTH_URL,
-      process.env.NEXT_PUBLIC_APP_URL,
-      ...(process.env.APP_ORIGINS ?? "").split(","),
-    ];
-    if (
-      req.headers.get("sec-fetch-site") === "cross-site" ||
-      (origin && origin !== req.nextUrl.origin && !trusted.includes(origin))
-    )
+    if (!acceptsWriteOrigin(req.headers, req.nextUrl.origin))
       throw new ApiError("Untrusted origin", 403);
   }
   return auth.api.getSession({ headers: req.headers });
