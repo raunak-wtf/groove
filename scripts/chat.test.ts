@@ -1,0 +1,44 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  chatUploadAllowed,
+  parseAttachment,
+  parseMessageBody,
+  parseReaction,
+} from "../src/lib/chat";
+
+const attachment = {
+  fileId: "276cfcb5-a591-4b36-9f4a-a85746a897e7",
+  name: "Clip.mp4",
+  mime: "video/mp4",
+  size: 1024,
+};
+
+test("accepts text, attachments and replies with bounds", () => {
+  assert.equal(parseMessageBody({ content: " Hello " })?.content, "Hello");
+  assert.equal(parseMessageBody({ attachment })?.attachment?.fileId, attachment.fileId);
+  assert.equal(
+    parseMessageBody({ content: "Reply", replyToId: "80aa11fd-4513-4151-aac7-28bd69fc1030" })?.replyToId,
+    "80aa11fd-4513-4151-aac7-28bd69fc1030",
+  );
+  assert.equal(parseMessageBody({}), null);
+  assert.equal(parseMessageBody({ content: "x".repeat(5000) })?.content.length, 4000);
+  assert.equal(parseAttachment({ ...attachment, size: -1 }), null);
+  assert.equal(parseAttachment({ ...attachment, mime: "bad mime" }), null);
+});
+
+test("accepts only compact emoji reactions", () => {
+  assert.equal(parseReaction({ emoji: "❤️" }), "❤️");
+  assert.equal(parseReaction({ emoji: "👍👍" }), "👍👍");
+  assert.equal(parseReaction({ emoji: "not emoji" }), null);
+  assert.equal(parseReaction({ emoji: "x".repeat(40) }), null);
+});
+
+test("restricts chat uploads to safe media and document types", () => {
+  assert.ok(chatUploadAllowed({ name: "Song.mp3", type: "audio/mpeg", size: 10 }));
+  assert.ok(chatUploadAllowed({ name: "Doc.pdf", type: "application/pdf", size: 10 }));
+  assert.ok(chatUploadAllowed({ name: "Notes.txt", type: "application/octet-stream", size: 10 }));
+  assert.equal(chatUploadAllowed({ name: "Page.svg", type: "image/svg+xml", size: 10 }), false);
+  assert.equal(chatUploadAllowed({ name: "App.exe", type: "application/octet-stream", size: 10 }), false);
+  assert.equal(chatUploadAllowed({ name: "Big.mp4", type: "video/mp4", size: 51 * 1024 * 1024 }), false);
+});

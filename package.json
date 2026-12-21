@@ -23,7 +23,9 @@
     "cache:intros": "tsx scripts/cache-intros.ts",
     "typecheck": "tsc --noEmit",
     "db:mobile": "tsx scripts/mobile-sync.ts",
-    "test:mobile": "tsx --test scripts/mobile-sync.test.ts"
+    "db:chat": "tsx scripts/chat.ts",
+    "test:mobile": "tsx --test scripts/mobile-sync.test.ts",
+    "test:chat": "tsx --test scripts/chat.test.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
