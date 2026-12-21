@@ -88,7 +88,7 @@ export function POST(req: NextRequest) {
       if (!q) return fail("Invalid queue");
       const updated =
         await sql`insert into mobile_queue(user_id,writer,queue,current_index,position_ms)
-      values(${uid},${session.id},${sql.json(q.queue)}::jsonb,${q.index},${q.position})
+      values(${uid},${session.id},${JSON.stringify(q.queue)}::jsonb,${q.index},${q.position})
       on conflict(user_id) do update set writer=excluded.writer,queue=excluded.queue,current_index=excluded.current_index,
       position_ms=excluded.position_ms,updated_at=now() where ${q.active} or mobile_queue.writer=excluded.writer returning user_id`;
       return ok({ updated: !!updated.length });

@@ -15,7 +15,7 @@ export async function handle(fn: () => Promise<Response>): Promise<Response> {
     return await fn();
   } catch (err) {
     if (err instanceof ApiError) return fail(err.message, err.status);
-    console.error("[api]", err instanceof Error ? err.name : "Request failed");
+    console.error("[api]", err);
     return fail("The request could not be completed. Please retry.", 500);
   }
 }
