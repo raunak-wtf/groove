@@ -1,3 +1,11 @@
+CREATE TABLE IF NOT EXISTS chat_profiles (
+ user_id text PRIMARY KEY REFERENCES "user"(id) ON DELETE CASCADE,
+ username text NOT NULL UNIQUE,
+ display_name text NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT now(),
+ updated_at timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS chat_conversations (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  direct_key text UNIQUE,

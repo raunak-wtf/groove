@@ -455,6 +455,14 @@ export const approvedRecordings = pgTable("approved_recordings", {
 /* Chat — direct messages, attachments, replies and reactions         */
 /* ------------------------------------------------------------------ */
 
+export const chatProfiles = pgTable("chat_profiles", {
+  userId: text("user_id").primaryKey().references(() => user.id, { onDelete: "cascade" }),
+  username: text("username").notNull().unique(),
+  displayName: text("display_name").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const chatConversations = pgTable("chat_conversations", {
   id: uuid("id").primaryKey().defaultRandom(),
   directKey: text("direct_key").unique(),

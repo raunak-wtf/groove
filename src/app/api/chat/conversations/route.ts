@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { db } from "@/db";
 import { fail, handle, ok } from "@/lib/api";
 import { requireUser } from "@/lib/session";
-import { serializeMessage } from "@/lib/chat";
+import { normalizeChatUsername, serializeMessage } from "@/lib/chat";
 
 const sql = db.$client;
 
@@ -12,6 +12,7 @@ export function GET(req: NextRequest) {
     const rows = await sql`
       select c.id, c.updated_at,
         other.user_id as other_id, u.name as other_name, u.image as other_image,
+        cp.username as other_username,
         lm.id as last_id, lm.user_id as last_user_id, lm.content as last_content,
         lm.attachment_file_id as last_attachment_file_id, lm.attachment_name as last_attachment_name,
         lm.attachment_mime as last_attachment_mime, lm.attachment_size as last_attachment_size,
@@ -27,6 +28,7 @@ export function GET(req: NextRequest) {
       join chat_members me on me.conversation_id = c.id and me.user_id = ${user.id}
       join chat_members other on other.conversation_id = c.id and other.user_id <> ${user.id}
       join "user" u on u.id = other.user_id
+      left join chat_profiles cp on cp.user_id = other.user_id
       left join lateral (
         select * from chat_messages
         where conversation_id = c.id and deleted_at is null
@@ -57,6 +59,7 @@ export function GET(req: NextRequest) {
           id: row.id,
           user: {
             id: row.other_id,
+            username: row.other_username,
             name: row.other_name,
             image: row.other_image,
           },
@@ -73,14 +76,25 @@ export function POST(req: NextRequest) {
   return handle(async () => {
     const { user } = await requireUser(req);
     const body = await req.json().catch(() => null);
-    const target = body?.user;
-    if (typeof target !== "string" || target === user.id) return fail("Invalid contact");
+    if (!body || typeof body !== "object") return fail("Invalid contact");
 
-    const [recipient] = await sql`
-      select u.id from "user" u
-      join listener_settings l on l.user_id = u.id
-      where u.id = ${target} and l.public_profile`;
-    if (!recipient) return fail("Contact unavailable", 404);
+    const [ownProfile] = await sql`
+      select 1 from chat_profiles where user_id = ${user.id}`;
+    if (!ownProfile) return fail("Create your chat username first", 403);
+
+    let target: string | null = null;
+    if (typeof body.username === "string") {
+      const username = normalizeChatUsername(body.username);
+      if (!username) return fail("Invalid username");
+      const [recipient] = await sql`
+        select user_id from chat_profiles where username = ${username}`;
+      target = recipient?.user_id ?? null;
+    } else if (typeof body.user === "string" && body.user !== user.id) {
+      const [recipient] = await sql`
+        select user_id from chat_profiles where user_id = ${body.user}`;
+      target = recipient?.user_id ?? null;
+    }
+    if (!target) return fail("No Groove user with that username", 404);
 
     const directKey = [user.id, target].sort().join(":");
     let conversationId: string | undefined;

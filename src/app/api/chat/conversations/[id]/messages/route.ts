@@ -9,12 +9,14 @@ const sql = db.$client;
 async function memberConversation(id: string, userId: string) {
   const [member] = await sql`
     select c.id, c.direct_key,
-      u.id as other_id, u.name as other_name, u.image as other_image
+      u.id as other_id, coalesce(cp.display_name, u.name) as other_name,
+      u.image as other_image, cp.username as other_username
     from chat_conversations c
-    join chat_members me on me.conversation_id = c.id and me.user_id = ${userId}
-    join chat_members other on other.conversation_id = c.id and other.user_id <> ${userId}
-    join "user" u on u.id = other.user_id
-    where c.id = ${id} and c.is_group = false`;
+      join chat_members me on me.conversation_id = c.id and me.user_id = ${userId}
+      join chat_members other on other.conversation_id = c.id and other.user_id <> ${userId}
+      join "user" u on u.id = other.user_id
+      left join chat_profiles cp on cp.user_id = other.user_id
+      where c.id = ${id} and c.is_group = false`;
   return member ?? null;
 }
 
@@ -63,6 +65,7 @@ export async function GET(
         id: conversation.id,
         user: {
           id: conversation.other_id,
+          username: conversation.other_username,
           name: conversation.other_name,
           image: conversation.other_image,
         },

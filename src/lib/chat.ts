@@ -136,3 +136,26 @@ export function serializeMessage(
     reactions,
   };
 }
+
+const USERNAME = /^[a-z][a-z0-9_]{3,30}[a-z0-9]$/;
+const RESERVED_USERNAMES = new Set([
+  "admin", "administrator", "groove", "help", "official", "root",
+  "staff", "support", "system",
+]);
+
+export function normalizeChatUsername(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const username = value.trim().replace(/^@+/, "").toLowerCase();
+  if (
+    !USERNAME.test(username) ||
+    username.includes("__") ||
+    RESERVED_USERNAMES.has(username)
+  ) return null;
+  return username;
+}
+
+export function parseChatDisplayName(value: unknown, fallback: string): string {
+  if (typeof value !== "string") return fallback.trim().slice(0, 80);
+  const name = value.trim().replace(/\s+/g, " ");
+  return (name || fallback).trim().slice(0, 80);
+}

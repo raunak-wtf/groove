@@ -2,7 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   chatUploadAllowed,
+  normalizeChatUsername,
   parseAttachment,
+  parseChatDisplayName,
   parseMessageBody,
   parseReaction,
 } from "../src/lib/chat";
@@ -32,6 +34,20 @@ test("accepts only compact emoji reactions", () => {
   assert.equal(parseReaction({ emoji: "👍👍" }), "👍👍");
   assert.equal(parseReaction({ emoji: "not emoji" }), null);
   assert.equal(parseReaction({ emoji: "x".repeat(40) }), null);
+});
+
+test("validates and reserves Telegram-style chat usernames", () => {
+  assert.equal(normalizeChatUsername(" @Raunak_Singh "), "raunak_singh");
+  assert.equal(normalizeChatUsername("user123"), "user123");
+  assert.equal(normalizeChatUsername("abcd"), null);
+  assert.equal(normalizeChatUsername("a".repeat(33)), null);
+  assert.equal(normalizeChatUsername("_private"), null);
+  assert.equal(normalizeChatUsername("private_"), null);
+  assert.equal(normalizeChatUsername("bad__name"), null);
+  assert.equal(normalizeChatUsername("admin"), null);
+  assert.equal(normalizeChatUsername(123), null);
+  assert.equal(parseChatDisplayName("  Aarya   Singh ", "Fallback"), "Aarya Singh");
+  assert.equal(parseChatDisplayName("", "Fallback"), "Fallback");
 });
 
 test("restricts chat uploads to safe media and document types", () => {

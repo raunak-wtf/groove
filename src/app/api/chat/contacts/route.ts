@@ -6,23 +6,29 @@ import { requireUser } from "@/lib/session";
 export function GET(req: NextRequest) {
   return handle(async () => {
     const { user } = await requireUser(req);
+    const raw = (req.nextUrl.searchParams.get("q") ?? "")
+      .trim()
+      .replace(/^@+/, "")
+      .toLowerCase();
+    const term = /^[a-z0-9_]{1,32}$/.test(raw) ? raw : "";
     const rows = await db.$client`
-      select u.id, u.name, u.image,
-        (f.target_id is not null) as following,
-        l.bio
-      from listener_settings l
-      join "user" u on u.id = l.user_id
-      left join listener_follows f on f.target_id = u.id and f.user_id = ${user.id}
-      where l.public_profile and u.id <> ${user.id}
-      order by following desc, u.name asc
-      limit 200`;
+      select p.user_id as id, p.username, p.display_name as name, u.image
+      from chat_profiles p
+      join "user" u on u.id = p.user_id
+      where p.user_id <> ${user.id}
+        and (
+          ${term} = '' or
+          p.username like ${term + "%"} or
+          lower(p.display_name) like ${"%" + term + "%"}
+        )
+      order by (p.username = ${term}) desc, p.username asc
+      limit 50`;
     return ok({
       contacts: rows.map((row) => ({
         id: row.id,
+        username: row.username,
         name: row.name,
         image: row.image,
-        following: row.following,
-        bio: row.bio,
       })),
     });
   });
