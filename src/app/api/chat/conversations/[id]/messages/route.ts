@@ -30,6 +30,12 @@ export async function GET(
     const conversation = await memberConversation(id, user.id);
     if (!conversation) return fail("Chat unavailable", 404);
 
+    const afterRaw = req.nextUrl.searchParams.get("after");
+    if (afterRaw && !/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/.test(afterRaw)) {
+      return fail("Invalid cursor");
+    }
+    const afterFilter = afterRaw ? sql`and m.created_at > ${afterRaw}::timestamptz` : sql``;
+
     const rows = await sql`
       select m.id, m.conversation_id as "conversationId", m.user_id as "userId",
         u.name as "userName", u.image as "userImage",
@@ -50,8 +56,14 @@ export async function GET(
       left join chat_messages rm on rm.id = m.reply_to_id
       left join "user" ru on ru.id = rm.user_id
       where m.conversation_id = ${id} and m.deleted_at is null
+        ${afterFilter}
       order by m.created_at desc
       limit 100`;
+
+    const [cursorRow] = await sql`
+      select to_char(max(m.created_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor
+      from chat_messages m
+      where m.conversation_id = ${id} and m.deleted_at is null ${afterFilter}`;
 
     const typing = await sql`
       select u.id, u.name, u.image
@@ -71,6 +83,7 @@ export async function GET(
         },
       },
       messages: rows.map((row) => serializeMessage(row, row.reactions)).reverse(),
+      cursor: cursorRow?.cursor ?? afterRaw,
       typing,
     });
   });
@@ -106,6 +119,7 @@ export async function POST(
           ${input.attachment?.mime ?? null},${input.attachment?.size ?? null}
         ) returning id`;
       await tx`update chat_conversations set updated_at = now() where id = ${id}`;
+      await tx`update chat_members set deleted_at = null where conversation_id = ${id}`;
       await tx`delete from chat_typing where conversation_id = ${id} and user_id = ${user.id}`;
       return row;
     });

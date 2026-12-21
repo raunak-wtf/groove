@@ -26,6 +26,7 @@ export function GET(req: NextRequest) {
         ) as unread
       from chat_conversations c
       join chat_members me on me.conversation_id = c.id and me.user_id = ${user.id}
+        and me.deleted_at is null
       join chat_members other on other.conversation_id = c.id and other.user_id <> ${user.id}
       join "user" u on u.id = other.user_id
       left join chat_profiles cp on cp.user_id = other.user_id

@@ -24,6 +24,10 @@ CREATE TABLE IF NOT EXISTS chat_members (
  PRIMARY KEY(conversation_id,user_id)
 );
 CREATE INDEX IF NOT EXISTS chat_members_user_idx ON chat_members(user_id);
+ALTER TABLE chat_members ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
+CREATE INDEX IF NOT EXISTS chat_conversations_updated_idx ON chat_conversations(updated_at DESC);
+CREATE INDEX IF NOT EXISTS chat_messages_active_recent_idx
+  ON chat_messages(conversation_id, created_at DESC) WHERE deleted_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS chat_messages (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
