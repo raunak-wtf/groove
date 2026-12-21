@@ -7,6 +7,7 @@ import {
   parseChatDisplayName,
   parseMessageBody,
   parseReaction,
+  serializeChatProfile,
 } from "../src/lib/chat";
 
 const attachment = {
@@ -57,4 +58,20 @@ test("restricts chat uploads to safe media and document types", () => {
   assert.equal(chatUploadAllowed({ name: "Page.svg", type: "image/svg+xml", size: 10 }), false);
   assert.equal(chatUploadAllowed({ name: "App.exe", type: "application/octet-stream", size: 10 }), false);
   assert.equal(chatUploadAllowed({ name: "Big.mp4", type: "video/mp4", size: 51 * 1024 * 1024 }), false);
+});
+
+test("serializes chat profiles in camelCase for the Android client", () => {
+  const profile = serializeChatProfile({
+    username: "raunak",
+    display_name: "Raunak",
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-02T00:00:00Z",
+  });
+  assert.deepEqual(profile, {
+    username: "raunak",
+    displayName: "Raunak",
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-02T00:00:00Z",
+  });
+  assert.equal("display_name" in profile, false);
 });

@@ -2,17 +2,24 @@ import type { NextRequest } from "next/server";
 import { db } from "@/db";
 import { fail, handle, ok } from "@/lib/api";
 import { requireUser } from "@/lib/session";
-import { normalizeChatUsername, parseChatDisplayName } from "@/lib/chat";
+import { normalizeChatUsername, parseChatDisplayName, serializeChatProfile } from "@/lib/chat";
 
 const sql = db.$client;
+
+type ProfileRow = {
+  username: string;
+  display_name: string;
+  created_at: Date | string;
+  updated_at: Date | string;
+};
 
 export function GET(req: NextRequest) {
   return handle(async () => {
     const { user } = await requireUser(req);
-    const [profile] = await sql`
+    const [profile] = await sql<ProfileRow[]>`
       select username, display_name, created_at, updated_at
       from chat_profiles where user_id = ${user.id}`;
-    return ok({ profile: profile ?? null });
+    return ok({ profile: profile ? serializeChatProfile(profile) : null });
   });
 }
 
@@ -30,7 +37,7 @@ export function POST(req: NextRequest) {
     if (!displayName) return fail("Display name required");
 
     try {
-      const [profile] = await sql`
+      const [profile] = await sql<ProfileRow[]>`
         insert into chat_profiles(user_id, username, display_name)
         values(${user.id}, ${username}, ${displayName})
         on conflict(user_id) do update set
@@ -38,7 +45,7 @@ export function POST(req: NextRequest) {
           display_name = excluded.display_name,
           updated_at = now()
         returning username, display_name, created_at, updated_at`;
-      return ok({ profile }, 201);
+      return ok({ profile: serializeChatProfile(profile) }, 201);
     } catch (error) {
       if ((error as { code?: string }).code === "23505") {
         return fail("That username is already taken", 409);

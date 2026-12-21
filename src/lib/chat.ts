@@ -159,3 +159,19 @@ export function parseChatDisplayName(value: unknown, fallback: string): string {
   const name = value.trim().replace(/\s+/g, " ");
   return (name || fallback).trim().slice(0, 80);
 }
+
+// The Android client expects camelCase. Raw postgres rows are snake_case, so the
+// profile endpoint must serialize through this helper (regression: display_name leak).
+export function serializeChatProfile(row: {
+  username: string;
+  display_name: string;
+  created_at: Date | string;
+  updated_at: Date | string;
+}) {
+  return {
+    username: row.username,
+    displayName: row.display_name,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
