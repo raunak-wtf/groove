@@ -13,7 +13,7 @@ import okhttp3.Request
 data class YouTubeTrack(val id: String, val title: String, val channel: String, val duration: String = "") {
     val url get() = "https://www.youtube.com/watch?v=$id"
     fun asSong() = Song(id = "yt:$id", title = title, audioFileId = id,
-        coverFileId = "https://i.ytimg.com/vi/$id/mqdefault.jpg",
+        coverFileId = "https://i.ytimg.com/vi/$id/hqdefault.jpg",
         primaryArtist = ArtistRef("yt:$id", channel), genre = "YouTube",
         durationSec = duration.split(":").fold(0.0) { sum, part -> sum * 60 + (part.toIntOrNull() ?: 0) })
 }
@@ -39,15 +39,22 @@ object YouTubeSource {
         return candidate?.takeIf(validId::matches)
     }
 
-    fun searchUrl(query: String) = "https://www.youtube.com/results".toHttpUrl().newBuilder()
+    fun searchUrl(query: String, shortOnly: Boolean = false) = "https://www.youtube.com/results".toHttpUrl().newBuilder()
         .addQueryParameter("search_query", "${query.trim()} music")
-        .addQueryParameter("hl", "en").build()
+        .addQueryParameter("hl", "en")
+        .apply { if (shortOnly) addQueryParameter("sp", "EgIYAQ%3D%3D") }
+        .build()
 
-    suspend fun search(query: String): List<YouTubeTrack> = withContext(Dispatchers.IO) {
-        videoId(query)?.let { return@withContext listOf(YouTubeTrack(it, "Play YouTube link", "YouTube")) }
+    suspend fun search(query: String): List<YouTubeTrack> {
+        videoId(query)?.let { return listOf(YouTubeTrack(it, "Play YouTube link", "YouTube")) }
         val songs = MusicCatalog.search(query)
-        if (songs.isNotEmpty()) return@withContext songs
-        val request = Request.Builder().url(searchUrl(query)).build()
+        if (songs.isNotEmpty()) return songs
+        return searchPublic(query)
+    }
+
+    /** Public results HTML fallback. Never receives Groove cookies or bearer tokens. */
+    suspend fun searchPublic(query: String, shortOnly: Boolean = false): List<YouTubeTrack> = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url(searchUrl(query, shortOnly)).build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IOException("YouTube search unavailable")
             val source = response.body.source()

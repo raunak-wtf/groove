@@ -2,8 +2,14 @@ package com.groove.music.data
 
 import com.metrolist.innertubex.InnerTube
 import com.metrolist.innertubex.models.YouTubeClient
+import com.metrolist.innertubex.pages.BrowsePage
+import com.metrolist.innertubex.pages.PlaylistPage
 import com.metrolist.innertubex.pages.SearchFilter
 import com.metrolist.innertubex.pages.SongItem
+import com.metrolist.innertubex.pages.charts
+import com.metrolist.innertubex.pages.home
+import com.metrolist.innertubex.pages.moodsAndGenres
+import com.metrolist.innertubex.pages.playlistPage
 import com.metrolist.innertubex.pages.searchPage
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
@@ -55,9 +61,12 @@ internal object MusicCatalog {
             YouTubeTrack(it.id, it.title, it.artists.joinToString(", ") { a -> a.name }.ifBlank { "YouTube" }, time)
         }.toList()
 
-    suspend fun search(query: String): List<YouTubeTrack> = try {
+    suspend fun searchItems(
+        query: String,
+        filter: SearchFilter = SearchFilter.SONGS,
+    ): List<SongItem> = try {
         withTimeoutOrNull(4500) {
-            tracks(guestSession().searchPage(query.trim(), SearchFilter.SONGS).items.filterIsInstance<SongItem>())
+            guestSession().searchPage(query.trim(), filter).items.filterIsInstance<SongItem>()
         }.orEmpty()
     } catch (e: CancellationException) {
         throw e
@@ -65,17 +74,47 @@ internal object MusicCatalog {
         emptyList()
     }
 
+    suspend fun search(query: String): List<YouTubeTrack> = tracks(searchItems(query))
+
+    private suspend fun <T> page(block: suspend () -> T): T? = try {
+        withTimeoutOrNull(7000) { block() }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
+    suspend fun homePage(params: String? = null): BrowsePage? =
+        page { guestSession().home(params) }
+
+    suspend fun chartsPage(country: String? = null): BrowsePage? =
+        page { guestSession().charts(country) }
+
+    suspend fun moodsPage(): BrowsePage? =
+        page { guestSession().moodsAndGenres() }
+
+    suspend fun playlistPage(id: String): PlaylistPage? =
+        page { guestSession().playlistPage(id) }
+
     private val streams by lazy { PublicStreams(api) }
 
     // Called on Media3's blocking loader or the download worker, never the UI thread.
-    fun player(id: String, profile: YouTubeClient?, exclude: Set<String>): AudioFormat = try {
+    fun player(
+        id: String,
+        profile: YouTubeClient?,
+        exclude: Set<String>,
+        quality: YouTubeQuality = YouTubeQuality.NORMAL,
+        forceAuto: Boolean = false,
+    ): AudioFormat = try {
         runBlocking {
             withTimeoutOrNull(5000) {
                 val session = guestSession()
-                if (profile == null || exclude.isNotEmpty()) return@withTimeoutOrNull streams.select(id, exclude)
+                if (profile == null || exclude.isNotEmpty()) {
+                    return@withTimeoutOrNull streams.select(id, exclude, quality, forceAuto)
+                }
                 val response = session.player(profile, id)
                 if (response.status.value != 200) throw YouTubeUnavailable("Player unavailable")
-                YouTubeAudio.parse(id, response.bodyAsText())
+                YouTubeAudio.parse(id, response.bodyAsText(), if (forceAuto) YouTubeQuality.NORMAL else quality)
             } ?: throw YouTubeUnavailable("Player timed out")
         }
     } catch (e: InterruptedException) {

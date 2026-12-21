@@ -3,6 +3,7 @@ package com.groove.music.data
 import com.metrolist.innertubex.InnerTube
 import com.metrolist.innertubex.extraction.*
 import com.metrolist.innertubex.models.response.PlayerResponse.StreamingData.Format
+import kotlinx.coroutines.CancellationException
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /** Accept only direct, unprotected media. Player scripts are never downloaded or evaluated here. */
@@ -21,13 +22,22 @@ internal class PublicStreams(api: InnerTube) {
         innerTube = api,
     )
 
-    suspend fun select(id: String, exclude: Set<String>): AudioFormat {
+    suspend fun select(
+        id: String,
+        exclude: Set<String>,
+        quality: YouTubeQuality = YouTubeQuality.NORMAL,
+        forceAuto: Boolean = false,
+    ): AudioFormat {
         val result = extractor.extract(
             videoId = id,
             hints = ContentHints().withStreamCapabilities(allowHls = false, allowSabr = false),
             excludedClients = exclude,
             audioQuality = AudioQuality.AUTO,
         ) ?: throw YouTubeUnavailable("No public audio")
+        return validate(id, result)
+    }
+
+    private suspend fun validate(id: String, result: com.metrolist.innertubex.extraction.ExtractedStream): AudioFormat {
         val meta = result.mediaMetadata
         val url = result.audioUrl.toHttpUrlOrNull()
         val mime = result.mimeType?.substringBefore(';')
