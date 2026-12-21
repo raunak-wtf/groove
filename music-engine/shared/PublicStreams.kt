@@ -28,12 +28,20 @@ internal class PublicStreams(api: InnerTube) {
         quality: YouTubeQuality = YouTubeQuality.NORMAL,
         forceAuto: Boolean = false,
     ): AudioFormat {
-        val result = extractor.extract(
+        val preferred = when {
+            forceAuto -> AudioQuality.AUTO
+            quality == YouTubeQuality.HIGH -> AudioQuality.HIGH
+            else -> AudioQuality.MP4
+        }
+        suspend fun extract(tier: AudioQuality) = extractor.extract(
             videoId = id,
             hints = ContentHints().withStreamCapabilities(allowHls = false, allowSabr = false),
             excludedClients = exclude,
-            audioQuality = AudioQuality.AUTO,
-        ) ?: throw YouTubeUnavailable("No public audio")
+            audioQuality = tier,
+        )
+        val result = extract(preferred)
+            ?: (if (preferred != AudioQuality.AUTO) extract(AudioQuality.AUTO) else null)
+            ?: throw YouTubeUnavailable("No public audio")
         return validate(id, result)
     }
 

@@ -31,7 +31,11 @@ internal data class AudioFormat(
 }
 
 /** URLs are short-lived, never saved in the library or the playback queue. */
-internal class YouTubeAudio(private val client: OkHttpClient) {
+internal class YouTubeAudio(
+    private val client: OkHttpClient,
+    private val player: (String, YouTubeClient?, Set<String>, YouTubeQuality) -> AudioFormat =
+        { id, profile, excluded, quality -> MusicCatalog.player(id, profile, excluded, quality) },
+) {
     private val recent = object : LinkedHashMap<String, AudioFormat>(64, .75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, AudioFormat>) = size > 32
     }
@@ -39,7 +43,7 @@ internal class YouTubeAudio(private val client: OkHttpClient) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<AudioFormat, ByteArray>>) = size > 16
     }
     private val locks = Array(16) { Any() }
-    private fun key(id: String, quality: YouTubeQuality) = id
+    private fun key(id: String, quality: YouTubeQuality) = "$id:${quality.name}"
 
     // Signed-out catalog profiles. The only usable responses are public, direct audio URLs.
     private val profiles = listOf(null, YouTubeClient.VISIONOS_0_1)
@@ -48,7 +52,7 @@ internal class YouTubeAudio(private val client: OkHttpClient) {
     private fun resolve(
         id: String,
         stale: AudioFormat? = null,
-        quality: YouTubeQuality = YouTubeQuality.NORMAL,
+        quality: YouTubeQuality = YouTubeQuality.HIGH,
     ): AudioFormat {
         if (!Regex("[A-Za-z0-9_-]{11}").matches(id)) throw YouTubeUnavailable("Invalid YouTube video")
         val cacheKey = key(id, quality)
@@ -57,7 +61,7 @@ internal class YouTubeAudio(private val client: OkHttpClient) {
             if (cached != null && cached !== stale && cached.expires > System.currentTimeMillis()) return cached
             val rejected = mutableSetOf<String>()
             val (format, bytes) = firstPlayable(profiles) { profile ->
-                val choice = MusicCatalog.player(id, profile, rejected, quality)
+                val choice = player(id, profile, rejected, quality)
                 if (choice.profile.isNotEmpty()) rejected.add(choice.profile)
                 if (stale != null && (stale.itag != choice.itag || stale.bytes != choice.bytes))
                     throw IOException("Audio format changed")
@@ -76,14 +80,14 @@ internal class YouTubeAudio(private val client: OkHttpClient) {
         Request.Builder().url(format.url).apply { format.headers.forEach { (name,value) -> header(name,value) } }.header("Range", "bytes=$from-$to")
             .header("Accept-Encoding", "identity").build()
 
-    fun prepare(id: String, quality: YouTubeQuality = YouTubeQuality.NORMAL): AudioFormat =
+    fun prepare(id: String, quality: YouTubeQuality = YouTubeQuality.HIGH): AudioFormat =
         resolve(id, quality = quality)
 
     fun open(
         id: String,
         start: Long = 0,
         length: Long = -1,
-        quality: YouTubeQuality = YouTubeQuality.NORMAL,
+        quality: YouTubeQuality = YouTubeQuality.HIGH,
     ): AudioInput {
         val format = resolve(id, quality = quality)
         val cacheKey = key(id, quality)
@@ -92,17 +96,22 @@ internal class YouTubeAudio(private val client: OkHttpClient) {
         val prefix = synchronized(intros) { intros[cacheKey]?.takeIf { it.first === format }?.second }
         var active = format
         return AudioInput(format, start, count, prefix) { position, end, _ ->
-            if (active.expires <= System.currentTimeMillis()) {
-                val refreshed = resolve(id, active, quality)
-                if (refreshed.itag != format.itag || refreshed.bytes != format.bytes) throw IOException("Audio format changed")
-                active = refreshed
+            fun refresh() {
+                val next = resolve(id, active, quality)
+                if (next.itag != format.itag || next.bytes != format.bytes) throw IOException("Audio format changed")
+                active = next
             }
-            val request = mediaRequest(active, position, end)
-            client.newCall(request).execute().also { response ->
-                if (response.code in listOf(401, 403, 410)) synchronized(recent) {
+            if (active.expires <= System.currentTimeMillis()) refresh()
+            fun fetch() = client.newCall(mediaRequest(active, position, end)).execute()
+            val response = fetch()
+            if (response.code == 401 || response.code == 403 || response.code == 410) {
+                response.close()
+                synchronized(recent) {
                     if (recent[cacheKey] === active) recent.remove(cacheKey)
                 }
-            }
+                refresh()
+                fetch()
+            } else response
         }
     }
 
@@ -112,12 +121,16 @@ internal class YouTubeAudio(private val client: OkHttpClient) {
         }
 
         internal fun selectAudio(formats: List<AudioFormat>, quality: YouTubeQuality): AudioFormat? =
-            formats.maxByOrNull { it.bitrate }
+            when (quality) {
+                YouTubeQuality.HIGH -> formats.maxByOrNull { it.bitrate }
+                YouTubeQuality.NORMAL -> formats.filter { it.bitrate > 0 }
+                    .minByOrNull { kotlin.math.abs(it.bitrate - 128_000) } ?: formats.firstOrNull()
+            }
 
         internal fun parse(
             id: String,
             payload: String,
-            quality: YouTubeQuality = YouTubeQuality.NORMAL,
+            quality: YouTubeQuality = YouTubeQuality.HIGH,
         ): AudioFormat {
             try {
                 val root = Json.parseToJsonElement(payload).jsonObject
