@@ -29,11 +29,13 @@ export async function GET(
     if (!conversation) return fail("Chat unavailable", 404);
 
     const rows = await sql`
-      select m.id, m.conversation_id, m.user_id, u.name as user_name, u.image as user_image,
-        m.content, m.reply_to_id, rm.content as reply_content,
-        ru.id as reply_user_id, ru.name as reply_user_name,
-        m.attachment_file_id, m.attachment_name, m.attachment_mime, m.attachment_size,
-        m.created_at,
+      select m.id, m.conversation_id as "conversationId", m.user_id as "userId",
+        u.name as "userName", u.image as "userImage",
+        m.content, m.reply_to_id as "replyToId", rm.content as "replyContent",
+        ru.id as "replyUserId", ru.name as "replyUserName",
+        m.attachment_file_id as "attachmentFileId", m.attachment_name as "attachmentName",
+        m.attachment_mime as "attachmentMime", m.attachment_size as "attachmentSize",
+        m.created_at as "createdAt",
         coalesce((
           select json_agg(json_build_object('emoji',r.emoji,'count',r.count,'mine',r.mine))
           from (
@@ -107,9 +109,12 @@ export async function POST(
     if (!inserted) return fail("Couldn’t send message", 500);
 
     const [row] = await sql`
-      select m.id, m.conversation_id, m.user_id, u.name as user_name, u.image as user_image,
-        m.content, m.reply_to_id, m.attachment_file_id, m.attachment_name,
-        m.attachment_mime, m.attachment_size, m.created_at
+      select m.id, m.conversation_id as "conversationId", m.user_id as "userId",
+        u.name as "userName", u.image as "userImage",
+        m.content, m.reply_to_id as "replyToId",
+        m.attachment_file_id as "attachmentFileId", m.attachment_name as "attachmentName",
+        m.attachment_mime as "attachmentMime", m.attachment_size as "attachmentSize",
+        m.created_at as "createdAt"
       from chat_messages m join "user" u on u.id = m.user_id
       where m.id = ${inserted.id}`;
     return ok({ message: serializeMessage(row, []) }, 201);
