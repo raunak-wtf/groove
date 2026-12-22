@@ -11,6 +11,7 @@ import com.metrolist.innertubex.pages.home
 import com.metrolist.innertubex.pages.moodsAndGenres
 import com.metrolist.innertubex.pages.playlistPage
 import com.metrolist.innertubex.pages.searchPage
+import com.metrolist.innertubex.pages.watchQueue
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
@@ -82,6 +83,33 @@ internal object MusicCatalog {
         throw e
     } catch (_: Exception) {
         null
+    }
+
+    private val compilation = Regex("""(?i)\b(best of|top\s*\d+|non[- ]?stop|full album|greatest hits|compilation|playlist|mashup|hour loop)\b""")
+
+    internal fun radioSingles(videoId: String, tracks: List<YouTubeTrack>) =
+        tracks.filter { it.id != videoId && !compilation.containsMatchIn(it.title) }.distinctBy { it.id }
+
+    private val videoLabel = Regex("""(?i)\s*\((official\s+)?(lyrical |music |lyrics? )?(video|audio|visualizer|lyrics?)\)""")
+
+    // Artist searches often return the music video, lyric video and audio for one song.
+    internal fun artistPicks(videoId: String, artist: String, results: List<YouTubeTrack>) =
+        radioSingles(videoId, results).filter {
+            it.title.count { char -> char == '•' } < 2 && it.asSong().durationSec <= 15 * 60
+        }.distinctBy {
+            val title = it.title.substringBefore('|').trim().lowercase()
+            val name = if (title.startsWith(artist.lowercase() + " ")) title.substringAfter(" - ") else title
+            name.replace(videoLabel, "").trim()
+        }
+
+    suspend fun radio(videoId: String, artist: String): List<YouTubeTrack> {
+        if (!videoId.matches(Regex("[A-Za-z0-9_-]{11}"))) return emptyList()
+        val items = withTimeoutOrNull(2200) {
+            page { guestSession().watchQueue(videoId = videoId, playlistId = "RDAMVM$videoId").items.items }
+        }.orEmpty()
+        val related = radioSingles(videoId, tracks(items))
+        if (related.isNotEmpty() || artist.isBlank() || artist.equals("YouTube", true)) return related
+        return artistPicks(videoId, artist, YouTubeSource.search(artist.take(95) + " songs"))
     }
 
     suspend fun homePage(params: String? = null): BrowsePage? =
