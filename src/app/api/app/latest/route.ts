@@ -4,11 +4,11 @@
 // on each release: tag the release v<versionName>, upload the APK there, then
 // update both this manifest and the redirect target.
 const LATEST = {
-  versionCode: 33,
-  versionName: "0.30.0",
+  versionCode: 34,
+  versionName: "0.30.1",
   apk: "/api/app/latest/apk",
-  sha256: "6f1099f07b512594733b55ef844fc9e91f2a4b185420d35472519f8484ed5918",
-  sizeBytes: 32015971,
+  sha256: "44921bc7657e1eaeac587789f9f7940893e9311ba2c49cfc017f95ad66ed2fd2",
+  sizeBytes: 32017339,
 };
 
 export async function GET() {
