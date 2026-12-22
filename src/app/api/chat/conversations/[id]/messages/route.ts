@@ -8,7 +8,7 @@ const sql = db.$client;
 
 async function memberConversation(id: string, userId: string) {
   const [member] = await sql`
-    select c.id, c.direct_key,
+    select c.id, c.direct_key, other.last_read_at as peer_read_at,
       u.id as other_id, coalesce(cp.display_name, u.name) as other_name,
       u.image as other_image, cp.username as other_username
     from chat_conversations c
@@ -34,16 +34,25 @@ export async function GET(
     if (afterRaw && !/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/.test(afterRaw)) {
       return fail("Invalid cursor");
     }
-    const afterFilter = afterRaw ? sql`and m.created_at > ${afterRaw}::timestamptz` : sql``;
+    const before = req.nextUrl.searchParams.get("before");
+    if (before && (afterRaw || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(before))) {
+      return fail("Invalid page", 400);
+    }
+    const older = before ? sql`and (m.created_at, m.id) < (
+      select created_at, id from chat_messages where id = ${before} and conversation_id = ${id}
+    )` : sql``;
+    // Bind as text first so postgres.js does not round the cursor to JavaScript milliseconds.
+    const afterFilter = afterRaw ? sql`and m.created_at > ${afterRaw}::text::timestamptz` : sql``;
 
     const rows = await sql`
       select m.id, m.conversation_id as "conversationId", m.user_id as "userId",
-        u.name as "userName", u.image as "userImage",
+        coalesce(author.display_name, u.name) as "userName", u.image as "userImage",
         m.content, m.reply_to_id as "replyToId", rm.content as "replyContent",
-        ru.id as "replyUserId", ru.name as "replyUserName",
+        ru.id as "replyUserId", coalesce(reply_author.display_name, ru.name) as "replyUserName",
         m.attachment_file_id as "attachmentFileId", m.attachment_name as "attachmentName",
         m.attachment_mime as "attachmentMime", m.attachment_size as "attachmentSize",
         m.created_at as "createdAt",
+        to_char(m.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor,
         coalesce((
           select json_agg(json_build_object('emoji',r.emoji,'count',r.count,'mine',r.mine))
           from (
@@ -53,22 +62,20 @@ export async function GET(
         ), '[]'::json) as reactions
       from chat_messages m
       join "user" u on u.id = m.user_id
-      left join chat_messages rm on rm.id = m.reply_to_id
+      left join chat_profiles author on author.user_id = m.user_id
+      left join chat_messages rm on rm.id = m.reply_to_id and rm.deleted_at is null and rm.conversation_id = m.conversation_id
       left join "user" ru on ru.id = rm.user_id
+      left join chat_profiles reply_author on reply_author.user_id = rm.user_id
       where m.conversation_id = ${id} and m.deleted_at is null
-        ${afterFilter}
-      order by m.created_at desc
+        ${afterFilter} ${older}
+      order by m.created_at desc, m.id desc
       limit 100`;
 
-    const [cursorRow] = await sql`
-      select to_char(max(m.created_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor
-      from chat_messages m
-      where m.conversation_id = ${id} and m.deleted_at is null ${afterFilter}`;
-
     const typing = await sql`
-      select u.id, u.name, u.image
+      select u.id, coalesce(p.display_name, u.name) as name, u.image
       from chat_typing t
       join "user" u on u.id = t.user_id
+      left join chat_profiles p on p.user_id = t.user_id
       where t.conversation_id = ${id} and t.user_id <> ${user.id}
         and t.updated_at > now() - interval '4 seconds'`;
 
@@ -83,7 +90,9 @@ export async function GET(
         },
       },
       messages: rows.map((row) => serializeMessage(row, row.reactions)).reverse(),
-      cursor: cursorRow?.cursor ?? afterRaw,
+      // Advance only through messages returned by this query, preserving microseconds.
+      cursor: rows[0]?.cursor ?? afterRaw,
+      peerReadAt: conversation.peer_read_at,
       typing,
     });
   });
@@ -127,7 +136,7 @@ export async function POST(
 
     const [row] = await sql`
       select m.id, m.conversation_id as "conversationId", m.user_id as "userId",
-        u.name as "userName", u.image as "userImage",
+        coalesce(author.display_name, u.name) as "userName", u.image as "userImage",
         m.content, m.reply_to_id as "replyToId",
         m.attachment_file_id as "attachmentFileId", m.attachment_name as "attachmentName",
         m.attachment_mime as "attachmentMime", m.attachment_size as "attachmentSize",

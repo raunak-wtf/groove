@@ -16,6 +16,14 @@ type ProfileRow = {
 export function GET(req: NextRequest) {
   return handle(async () => {
     const { user } = await requireUser(req);
+    const check = req.nextUrl.searchParams.get("check");
+    if (check !== null) {
+      const handle = normalizeChatUsername(check);
+      if (!handle) return ok({ available: false });
+      const [taken] = await sql`
+        select 1 from chat_profiles where username = ${handle} and user_id <> ${user.id}`;
+      return ok({ available: !taken });
+    }
     const [profile] = await sql<ProfileRow[]>`
       select username, display_name, created_at, updated_at
       from chat_profiles where user_id = ${user.id}`;

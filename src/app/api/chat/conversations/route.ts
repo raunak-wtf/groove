@@ -11,7 +11,7 @@ export function GET(req: NextRequest) {
     const { user } = await requireUser(req);
     const rows = await sql`
       select c.id, c.updated_at,
-        other.user_id as other_id, u.name as other_name, u.image as other_image,
+        other.user_id as other_id, coalesce(cp.display_name, u.name) as other_name, u.image as other_image,
         cp.username as other_username,
         lm.id as last_id, lm.user_id as last_user_id, lm.content as last_content,
         lm.attachment_file_id as last_attachment_file_id, lm.attachment_name as last_attachment_name,
@@ -95,6 +95,7 @@ export function POST(req: NextRequest) {
         select user_id from chat_profiles where user_id = ${body.user}`;
       target = recipient?.user_id ?? null;
     }
+    if (target === user.id) return fail("Choose another person to message", 400);
     if (!target) return fail("No Groove user with that username", 404);
 
     const directKey = [user.id, target].sort().join(":");
@@ -103,6 +104,8 @@ export function POST(req: NextRequest) {
       const [existing] = await tx`
         select id from chat_conversations where direct_key = ${directKey} for update`;
       if (existing) {
+        await tx`update chat_members set deleted_at = null
+          where conversation_id = ${existing.id} and user_id = ${user.id} and deleted_at is not null`;
         conversationId = existing.id;
         return;
       }

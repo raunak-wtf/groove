@@ -10,18 +10,18 @@ export function GET(req: NextRequest) {
       .trim()
       .replace(/^@+/, "")
       .toLowerCase();
-    const term = /^[a-z0-9_]{1,32}$/.test(raw) ? raw : "";
+    const term = raw.length <= 80 && /[\p{L}\p{N}_]/u.test(raw) ? raw : "";
+    if (!term) return ok({ contacts: [] });
     const rows = await db.$client`
       select p.user_id as id, p.username, p.display_name as name, u.image
       from chat_profiles p
       join "user" u on u.id = p.user_id
       where p.user_id <> ${user.id}
         and (
-          ${term} = '' or
-          p.username like ${term + "%"} or
-          lower(p.display_name) like ${"%" + term + "%"}
+          starts_with(p.username, ${term}) or
+          strpos(lower(p.display_name), ${term}) > 0
         )
-      order by (p.username = ${term}) desc, p.username asc
+      order by (p.username = ${term}) desc, starts_with(p.username, ${term}) desc, p.username asc
       limit 50`;
     return ok({
       contacts: rows.map((row) => ({

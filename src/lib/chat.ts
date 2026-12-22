@@ -88,7 +88,7 @@ const ALLOWED_EXTENSIONS = new Set([
   "mp4", "webm", "mov",
   "mp3", "m4a", "aac", "ogg", "oga", "wav",
   "pdf", "zip", "json", "txt", "csv", "log",
-  "doc", "docx", "xls", "xlsx", "ppt", "pptx",
+  "doc", "docx", "xls", "xlsx", "ppt", "pptx", "gchat",
 ]);
 
 export function chatUploadAllowed(file: {

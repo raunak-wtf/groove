@@ -12,7 +12,8 @@ export async function POST(
     const { id } = await params;
     const rows = await db.$client`
       insert into chat_typing(conversation_id,user_id,updated_at)
-      values(${id},${user.id},now())
+      select conversation_id, user_id, now() from chat_members
+      where conversation_id = ${id} and user_id = ${user.id} and deleted_at is null
       on conflict(conversation_id,user_id)
       do update set updated_at = now()
       returning conversation_id`;

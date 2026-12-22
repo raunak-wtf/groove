@@ -75,3 +75,9 @@ test("serializes chat profiles in camelCase for the Android client", () => {
   });
   assert.equal("display_name" in profile, false);
 });
+
+test("chat accepts encrypted files and voice notes within upload limits", () => {
+  assert.ok(chatUploadAllowed({ name: "private.gchat", type: "application/octet-stream", size: 65536 }));
+  assert.ok(chatUploadAllowed({ name: "voice.m4a", type: "audio/mp4", size: 1024 }));
+  assert.equal(chatUploadAllowed({ name: "private.gchat", type: "application/octet-stream", size: 52428801 }), false);
+});
