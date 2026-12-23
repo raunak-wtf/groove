@@ -190,6 +190,11 @@ async function main() {
 
   r = await bob("POST", `/api/jams/${jamId}/leave`);
   check("bob leaves jam", r.status === 200);
+  r = await alice("GET", "/api/jams");
+  check("ended Jam disappears from participant invite list",
+    r.status === 200 && Array.isArray(r.data?.jams) && !r.data.jams.some(j => j.id === jamId));
+  r = await alice("POST", "/api/jams/join", { code: jamCode });
+  check("ended Jam invite cannot be reused", r.status === 404);
 
   /* ---------- blends ---------- */
   r = await alice("POST", "/api/blends", { name: "Roadtrip" });
