@@ -147,9 +147,10 @@ export async function readLocalFile(id: string, range: string | null): Promise<R
 /* Public API                                                          */
 /* ------------------------------------------------------------------ */
 
-export async function uploadFile(file: File): Promise<UploadResult> {
+export async function uploadFile(file: File, requireDropin = false): Promise<UploadResult> {
   if (file.size > MAX_FILE_BYTES) throw new Error("File is too large (max 150 MB)");
 
+  if (requireDropin && activeProvider() !== "dropin") throw new Error("Dropin disabled");
   if (activeProvider() === "dropin") {
     try {
       const fd = new FormData();
@@ -158,6 +159,7 @@ export async function uploadFile(file: File): Promise<UploadResult> {
         method: "POST",
         headers: dropinHeaders(),
         body: fd,
+        ...(requireDropin ? {signal: AbortSignal.timeout(30000)} : {}),
       });
       if (!res.ok) throw new Error(`Dropin responded ${res.status}`);
       const data = (await res.json()) as { id: string; name?: string; size?: number };
@@ -169,6 +171,7 @@ export async function uploadFile(file: File): Promise<UploadResult> {
         provider: "dropin",
       };
     } catch (err) {
+      if (requireDropin) throw err;
       // Never hard-fail an upload: fall back to local storage.
       const stored = await saveLocal(file);
       return {

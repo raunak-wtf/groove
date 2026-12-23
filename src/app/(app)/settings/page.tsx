@@ -1,4 +1,5 @@
 "use client";
+import { LegalLinks } from "@/components/legal-links";
 import { useState, useEffect } from "react";
 import { api } from "@/lib/client";
 import { authClient, useSession } from "@/lib/auth-client";
@@ -62,6 +63,7 @@ export default function Settings() {
     api("/api/devices", { method: "POST", body: JSON.stringify({ target, command }) });
   return (
     <div className="mx-auto max-w-4xl space-y-6">
+      <LegalLinks />
       <h1 className="title">Settings</h1>
       <SoundControls />
       <section className="surface space-y-4">

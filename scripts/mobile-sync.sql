@@ -26,6 +26,11 @@ CREATE TABLE IF NOT EXISTS approved_recordings (
  published_at timestamptz, song_id uuid REFERENCES songs(id) ON DELETE SET NULL
 );
 
+ALTER TABLE approved_recordings ADD COLUMN IF NOT EXISTS dropin_audio_id text;
+CREATE TABLE IF NOT EXISTS recording_assets (
+ sha256 text PRIMARY KEY, dropin_id text NOT NULL UNIQUE
+);
+
 CREATE OR REPLACE FUNCTION publish_approved_recording(source_id text)
 RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE
@@ -36,6 +41,7 @@ DECLARE
 BEGIN
   SELECT * INTO source FROM approved_recordings WHERE video_id=source_id AND published_at IS NULL FOR UPDATE;
   IF NOT FOUND THEN RETURN false; END IF;
+  source.audio_file_id := coalesce(source.dropin_audio_id,source.audio_file_id);
   PERFORM pg_advisory_xact_lock(hashtext(lower(source.artist)));
   SELECT id INTO performer FROM artists WHERE lower(btrim(name))=lower(source.artist) ORDER BY id LIMIT 1;
   SELECT id INTO recording FROM songs WHERE audio_file_id=source.audio_file_id OR

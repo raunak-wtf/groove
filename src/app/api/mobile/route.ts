@@ -12,8 +12,7 @@ import {
   type TrackRef,
 } from "@/lib/mobile-sync";
 
-import { invalidate } from "@/lib/server-cache";
-import { bumpFeedVersion } from "@/lib/feed-events";
+import { matchRecordings } from "@/lib/recording-import";
 const sql = db.$client;
 export function GET(req: NextRequest) {
   return handle(async () => {
@@ -129,18 +128,7 @@ export function POST(req: NextRequest) {
       return ok({ updated: true });
     });
     if (b.action === "play" && response.ok)
-      after(async () => {
-        const [result] =
-          await sql`select publish_approved_recording(${t.id}) as published`;
-        if (result.published) {
-          await Promise.all(
-            ["artists:", "songs:", "public-songs:"].map((prefix) =>
-              invalidate(prefix),
-            ),
-          );
-          await bumpFeedVersion();
-        }
-      });
+      after(() => matchRecordings([t.id]));
     return response;
   });
 }

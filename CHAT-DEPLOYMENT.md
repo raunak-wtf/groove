@@ -37,3 +37,11 @@ The clock button by the message composer opens the send-time and lifetime contro
 A message queued during normal operation can be delivered after a server restart, even if the sender is offline. Its lifetime begins on insertion into the conversation. Postgres filters expired messages at read time and the timer removes them in batches. The message body is omitted from inbox summaries, reply quotes and push data. Older clients receive an update notice. Timed messages cannot be saved, pinned, edited or forwarded through the API. Disappearing messages cannot prevent screenshots or copying, and database backups can retain historical data.
 
 Run the chat integration test with a disposable TLS PostgreSQL database. On two phones, test a one-minute expiry, cancellation, a private scheduled message with the sender offline, and delayed delivery across a server restart. Verify the recipient cannot see scheduled text before its due time and an older version never receives disappearing text.
+
+## Android groups in 0.35.0
+
+Run `npm run db:chat` and `npm run db:mobile` before deploying this server and distributing the APK. The groups endpoint uses new invitation and vote tables, role flags, announcement flags and poll options. Check that /terms, /privacy and /disclaimer are reachable without a session. Confirm that the operator contact accepts privacy and copyright requests.
+
+Use three accounts to test Chat → Groups & invitations. Create a private group, invite a username and verify that the recipient can decline or join. Confirm that an invitation alone does not reveal messages. Members can see the most recent 100 messages, including history from before joining. They can mention others, create polls and change a vote. Administrators can invite, announce and remove ordinary members. Owners can also change roles or transfer ownership. The last owner can delete the group when alone. Check that a removed member immediately loses API access.
+
+Group text is stored on the server. This version uses live refresh while viewing groups and polling on disconnect. Direct message encryption, attachments, notifications and timed delivery do not extend to group posts.

@@ -103,3 +103,19 @@ CREATE TABLE IF NOT EXISTS chat_scheduled (
 );
 CREATE INDEX IF NOT EXISTS chat_schedule_due ON chat_scheduled(send_at);
 CREATE INDEX IF NOT EXISTS chat_schedule_user ON chat_scheduled(user_id, conversation_id, send_at);
+
+ALTER TABLE chat_members ADD COLUMN IF NOT EXISTS group_admin boolean NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS chat_invites (
+ conversation_id uuid REFERENCES chat_conversations ON DELETE CASCADE,
+ user_id text REFERENCES "user" ON DELETE CASCADE,
+ invited_by text NOT NULL REFERENCES "user" ON DELETE CASCADE,
+ PRIMARY KEY(user_id,conversation_id)
+);
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS poll_options jsonb;
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS announcement boolean NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS chat_votes (
+ message_id uuid REFERENCES chat_messages ON DELETE CASCADE,
+ user_id text REFERENCES "user" ON DELETE CASCADE,
+ choice integer NOT NULL CHECK (choice BETWEEN 0 AND 9),
+ PRIMARY KEY(message_id,user_id)
+);

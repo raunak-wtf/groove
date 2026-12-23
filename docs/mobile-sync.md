@@ -35,6 +35,9 @@ An editor can stage an uploaded recording by sending an authenticated POST to `/
 }
 ```
 
-The next reported Android play of that external ID triggers publication after the response. The server uses the editor's metadata, associates an existing artist by trimmed case-insensitive name, and avoids duplicate audio IDs or matching titles for that artist. It creates an album or appends the track when there is room. The publishing transaction marks the source as processed. Failed transactions can retry on the next play. A DELETE with `?id=yt:abcdefghijk` withdraws a pending approval. Published songs use the ordinary Groove admin workflow.
+Web music searches and native Android searches check up to ten distinct external IDs after the response. Android also checks on playback. The Android matching endpoint accepts IDs only. The server uses the editor's metadata, associates an existing artist by trimmed case-insensitive name, and avoids duplicate audio IDs or matching titles for that artist. It creates an album or appends the track when there is room. The publishing transaction marks the source as processed. Busy or failed transactions can retry on the next match. A DELETE with `?id=yt:abcdefghijk` withdraws a pending approval. Published songs use the ordinary Groove admin workflow.
 
 An external play alone never copies YouTube audio to Dropin. Existing external favourites and playlist entries keep their source identity after publication.
+
+
+With Dropin enabled, an approved local recording must be accessible on the web server’s persistent uploads volume. The importer reuses existing Dropin IDs and compares SHA-256 digests of staged local audio before transferring new bytes. It serializes large uploads and keeps the original local file. Already-hosted files are matched by ID or artist and title. The digest covers identical bytes and cannot identify re-encodes or distinguish recordings with identical catalogue metadata. If a remote upload succeeds but the database commit fails, check Dropin for an orphan before retrying. There is no cross-service transaction.

@@ -1,4 +1,5 @@
-import type { NextRequest } from "next/server";
+import {matchRecordings} from "@/lib/recording-import";
+import {after,type NextRequest} from "next/server";
 import { fail, handle, ok } from "@/lib/api";
 import { requireUser } from "@/lib/session";
 import { musicTrack, type MusicResult } from "@/lib/music-source";
@@ -27,7 +28,11 @@ export async function GET(req: NextRequest) {
         headers: { "Content-Range": res.headers.get("content-range") ?? "bytes */*" },
       });
     if (!res.ok) return fail("Track or search unavailable", 502);
-    if (!id) return ok({ songs: ((await res.json()) as MusicResult[]).map(musicTrack) });
+    if (!id) {
+      const songs=((await res.json()) as MusicResult[]).map(musicTrack);
+      after(()=>matchRecordings(songs.map(s=>s.id)));
+      return ok({songs});
+    }
     const headers = new Headers({ "Cache-Control": "private, no-store", "CDN-Cache-Control": "no-store" });
     for (const name of ["Content-Type", "Content-Length", "Content-Range", "Accept-Ranges"]) {
       const value = res.headers.get(name);

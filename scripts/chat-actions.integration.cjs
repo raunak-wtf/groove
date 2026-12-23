@@ -18,12 +18,20 @@ function load(path, imports = {}) {
   const mod = { exports: {} };
   // Load the actual route with a transaction-scoped client and a synthetic session.
   const ts = require("typescript");
-  const code = ts.transpileModule(fs.readFileSync(path, "utf8"), {
-    compilerOptions: {
-      target: ts.ScriptTarget.ES2022,
-      module: ts.ModuleKind.CommonJS,
+  const code = ts.transpileModule(
+    fs
+      .readFileSync(path, "utf8")
+      .replace(
+        "select publish_approved_recording(",
+        "select pg_temp.publish_approved_recording(",
+      ),
+    {
+      compilerOptions: {
+        target: ts.ScriptTarget.ES2022,
+        module: ts.ModuleKind.CommonJS,
+      },
     },
-  }).outputText;
+  ).outputText;
   new Function("module", "exports", "require", code)(
     mod,
     mod.exports,
@@ -327,6 +335,126 @@ sql
     assert.ok((await get()).messages.some((m) => m.expiresAt));
     console.log(
       "PASS schedule, isolation, cancellation, delivery once, expiry cutoff and cleanup",
+    );
+    const groupRoute = load("src/app/api/chat/groups/route.ts", imports);
+    await tx`insert into chat_profiles(user_id,username,display_name) values('b','bobby','Bob')`;
+    who = "a";
+    const groupAction = (action, content = "", fields = {}) =>
+      groupRoute.POST({
+        ...req,
+        json: async () => ({ id: gid, action, content, ...fields }),
+      });
+    let gid = "";
+    gid = (await groupAction("create", "Listening club")).id;
+    assert.ok(gid);
+    const readGroup = () =>
+      groupRoute.GET({
+        ...req,
+        nextUrl: new URL("http://localhost?id=" + gid),
+      });
+    assert.ok((await groupAction("invite", "@Bobby")).id);
+    who = "b";
+    assert.equal((await readGroup()).status, 404);
+    assert.equal((await groupRoute.GET(req)).groups[0].invited, true);
+    assert.ok((await groupAction("accept")).id);
+    assert.equal((await groupAction("promote", "b")).status, 403);
+    assert.equal((await groupAction("announce", "spam")).status, 403);
+    assert.ok((await groupAction("send", "@alice hello")).id);
+    assert.equal(
+      (await groupAction("poll", "Pick one", { options: ["A", "a"] })).status,
+      400,
+    );
+    assert.ok(
+      (await groupAction("poll", "Pick one", { options: ["A", "B"] })).id,
+    );
+    const poll = (await readGroup()).messages.find((x) => x.options);
+    assert.equal(
+      (await groupAction("vote", poll.id, { choice: 2 })).status,
+      400,
+    );
+    await groupAction("vote", poll.id, { choice: 0 });
+    await groupAction("vote", poll.id, { choice: 1 });
+    assert.deepEqual(
+      (await readGroup()).messages.find((x) => x.options).votes,
+      [0, 1],
+    );
+    who = "a";
+    assert.equal((await groupAction("leave")).status, 409);
+    await groupAction("promote", "b");
+    who = "b";
+    assert.ok((await groupAction("announce", "News")).id);
+    assert.equal((await groupAction("remove", "a")).status, 403);
+    who = "a";
+    await groupAction("transfer", "b");
+    who = "b";
+    assert.ok((await groupAction("remove", "a")).id);
+    who = "a";
+    assert.equal((await readGroup()).status, 404);
+    assert.equal((await groupAction("send", "no")).status, 404);
+    who = "b";
+    assert.ok((await groupAction("leave")).id);
+    assert.equal((await readGroup()).status, 404);
+    console.log(
+      "PASS group invitations, history protection, roles, poll replacement, transfer and removal",
+    );
+
+    await tx
+      .unsafe(
+        `
+      CREATE TEMPORARY TABLE artists(id uuid primary key default gen_random_uuid(),name text,avatar_file_id text);
+      CREATE TEMPORARY TABLE songs(id uuid primary key default gen_random_uuid(),title text,primary_artist_id uuid,audio_file_id text,cover_file_id text,duration_sec int,created_by text);
+      CREATE TEMPORARY TABLE song_artists(song_id uuid,artist_id uuid,role text);
+      CREATE TEMPORARY TABLE releases(id uuid default gen_random_uuid(),title text,artist_id uuid,kind text,tracks jsonb,created_by text);
+    `,
+      )
+      .simple();
+    const ddl = fs.readFileSync("scripts/mobile-sync.sql", "utf8");
+    await tx
+      .unsafe(
+        ddl
+          .slice(
+            ddl.indexOf("CREATE TABLE IF NOT EXISTS approved_recordings"),
+            ddl.indexOf("CREATE INDEX IF NOT EXISTS mobile_tracks_recent"),
+          )
+          .replaceAll("CREATE TABLE IF NOT EXISTS", "CREATE TEMPORARY TABLE")
+          .replace("FUNCTION publish_", "FUNCTION pg_temp.publish_"),
+      )
+      .simple();
+    await tx`insert into approved_recordings(video_id,audio_file_id,title,artist,duration_sec,approved_by)
+      values ('yt:aaaaaaaaaaa','localA','Test','Artist',30,'a'),('yt:bbbbbbbbbbb','localB','Alt','Alias',30,'a'),('yt:ccccccccccc','remote','Remote','Artist',50,'a')`;
+    let uploads = 0,
+      bumps = 0;
+    process.env.STORAGE_PROVIDER = "dropin";
+    imports["@/lib/server-cache"] = { invalidate: async () => {} };
+    imports["@/lib/feed-events"] = { bumpFeedVersion: async () => bumps++ };
+    imports["@/lib/mobile-sync"] = load("src/lib/mobile-sync.ts");
+    imports["@/lib/storage"] = {
+      MAX_FILE_BYTES: 512,
+      localFileMeta: async (id) =>
+        id === "remote" ? null : { name: id, size: 4, mime: "audio/mpeg" },
+      readLocalFile: async () => new Response("test"),
+      uploadFile: async () => ({ provider: "dropin", id: "audio" + ++uploads }),
+    };
+    const importer = load("src/lib/recording-import.ts", imports);
+    await importer.matchRecordings([
+      "aaaaaaaaaaa",
+      "yt:aaaaaaaaaaa",
+      "bbbbbbbbbbb",
+      "ccccccccccc",
+      "xxxxxxxxxxx",
+    ]);
+    await importer.matchRecordings(["aaaaaaaaaaa", "bbbbbbbbbbb"]);
+    assert.equal(uploads, 1);
+    assert.equal(bumps, 1);
+    assert.equal((await tx`select * from songs`).length, 2);
+    assert.equal(
+      (
+        await tx`select * from approved_recordings where published_at is not null`
+      ).length,
+      3,
+    );
+    console.log(
+      "PASS approved-only search, repeated results, duplicate audio bytes, existing Dropin file reuse",
     );
     throw new Error("rollback");
   })

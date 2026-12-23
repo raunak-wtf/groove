@@ -1,4 +1,5 @@
 "use client";
+import { LegalLinks } from "@/components/legal-links";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -110,6 +111,7 @@ export default function SignupPage() {
           </Link>
         </p>
       </form>
+      <LegalLinks notice />
     </main>
   );
 }
