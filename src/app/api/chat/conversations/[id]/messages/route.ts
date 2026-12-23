@@ -147,7 +147,7 @@ export async function POST(
       return result;
     });
     await changed(id, "message", [user.id, conversation.other_id]);
-    if (process.env.GROOVE_FCM_PROJECT) after(() => pushChat(conversation.other_id));
+    if (process.env.GROOVE_FCM_PROJECT) after(() => pushChat(conversation.other_id, id));
     return ok({ message: serializeMessage(row, []) }, 201);
   });
 }

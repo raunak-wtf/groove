@@ -3,7 +3,7 @@ import { db } from "@/db";
 
 const auth = new GoogleAuth({ scopes: ["https://www.googleapis.com/auth/firebase.messaging"] });
 
-export async function pushChat(userId: string) {
+export async function pushChat(userId: string, thread: string) {
   const project = process.env.GROOVE_FCM_PROJECT;
   if (!project) return;
   try {
@@ -13,6 +13,27 @@ export async function pushChat(userId: string) {
       where s.user_id = ${userId} and s.expires_at > now()
       order by d.updated_at desc limit 10`;
     if (!devices.length) return;
+    // Reconcile concurrent sends against the latest unread message. Never
+    // select body text, attachment names or reply previews for notifications.
+    const [latest] = await db.$client`
+      select m.id, count(*) over ()::int as unread,
+        (extract(epoch from m.created_at) * 1000000)::bigint::text as stamp,
+        coalesce(nullif(trim(p.display_name), ''), u.name) as sender
+      from chat_members me
+      join chat_messages m on m.conversation_id = me.conversation_id
+      join "user" u on u.id = m.user_id
+      left join chat_profiles p on p.user_id = m.user_id
+      where me.user_id = ${userId} and me.conversation_id = ${thread}
+        and m.user_id <> me.user_id and me.deleted_at is null and m.deleted_at is null
+        and m.created_at > coalesce(me.last_read_at, '-infinity'::timestamptz)
+      order by m.created_at desc, m.id desc limit 1`;
+    if (!latest) return;
+    const data = {
+      kind: "chat", recipient: userId, thread,
+      message: latest.id, stamp: latest.stamp,
+      sender: String(latest.sender || "someone").slice(0, 64),
+      unread: String(Math.min(4, latest.unread)),
+    };
     const access = await auth.getAccessToken();
     await Promise.all(devices.map(async ({ token, session_id }) => {
       const res = await fetch(`https://fcm.googleapis.com/v1/projects/${encodeURIComponent(project)}/messages:send`, {
@@ -21,8 +42,8 @@ export async function pushChat(userId: string) {
         signal: AbortSignal.timeout(6000),
         body: JSON.stringify({
           message: {
-            token, data: { kind: "chat", recipient: userId },
-            android: { priority: "high", ttl: "300s", collapse_key: "chat" },
+            token, data,
+            android: { priority: "high", ttl: "300s" },
           },
         }),
       });
