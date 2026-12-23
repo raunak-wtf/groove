@@ -48,8 +48,8 @@ export async function presenceChanged(user: string, online: boolean) {
       join chat_members peer on peer.conversation_id = me.conversation_id and peer.user_id <> me.user_id
       join chat_conversations c on c.id = me.conversation_id and not c.is_group
       where me.user_id = ${user} and me.deleted_at is null and peer.deleted_at is null
-        and exists(select 1 from chat_messages m where m.conversation_id=c.id and m.user_id=me.user_id and m.deleted_at is null)
-        and exists(select 1 from chat_messages m where m.conversation_id=c.id and m.user_id=peer.user_id and m.deleted_at is null)`;
+        and exists(select 1 from chat_visible_messages m where m.conversation_id=c.id and m.user_id=me.user_id and m.deleted_at is null)
+        and exists(select 1 from chat_visible_messages m where m.conversation_id=c.id and m.user_id=peer.user_id and m.deleted_at is null)`;
     for (const peer of peers)
       live.publish(peer.user_id, peer.conversation_id, "presence");
   } catch {

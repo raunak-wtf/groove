@@ -27,3 +27,13 @@ Before rollout, check two devices with different accounts, then sign in to a sec
 - Select multiple messages and forward them to a third conversation. Confirm order and attachment access there.
 - Edit a quoted message, then hide it. The other person keeps the original, while the quote preview disappears for the person who hid it.
 - Save and pin a message. Only the person who saved it should see it in Saved messages. Both people should see the pin. Delete the original for everyone and reopen both lists.
+
+## Timed DMs in 0.34.0
+
+Apply `npm run db:chat` before starting this version. Use `npm start` for the production timer. It wakes on server startup, when a message is scheduled and at the next known deadline. A one-minute check picks up work submitted on another instance. Set GROOVE_CHAT_WORKER=0 only on instances where a different instance runs the worker.
+
+The clock button by the message composer opens the send-time and lifetime controls. Use a standalone text draft for timed sends. Both regular and private text work. Date and time use the device's local time zone and are sent as UTC epoch milliseconds. Each sender may queue 50 texts per conversation, up to a year ahead. Removing a conversation cancels the sender's pending messages there.
+
+A message queued during normal operation can be delivered after a server restart, even if the sender is offline. Its lifetime begins on insertion into the conversation. Postgres filters expired messages at read time and the timer removes them in batches. The message body is omitted from inbox summaries, reply quotes and push data. Older clients receive an update notice. Timed messages cannot be saved, pinned, edited or forwarded through the API. Disappearing messages cannot prevent screenshots or copying, and database backups can retain historical data.
+
+Run the chat integration test with a disposable TLS PostgreSQL database. On two phones, test a one-minute expiry, cancellation, a private scheduled message with the sender offline, and delayed delivery across a server restart. Verify the recipient cannot see scheduled text before its due time and an older version never receives disappearing text.

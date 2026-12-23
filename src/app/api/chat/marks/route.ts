@@ -30,7 +30,7 @@ export function GET(req: NextRequest) {
         m.attachment_file_id as "attachmentFileId",m.attachment_name as "attachmentName",
         m.attachment_mime as "attachmentMime",m.attachment_size as "attachmentSize",
         m.pinned_at is not null as pinned, s.user_id is not null as saved
-      from chat_messages m
+      from chat_visible_messages m
       join chat_members me on me.conversation_id=m.conversation_id and me.user_id=${user.id}
       join "user" u on u.id=m.user_id
       left join chat_profiles p on p.user_id=u.id

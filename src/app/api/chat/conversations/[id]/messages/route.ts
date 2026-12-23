@@ -13,8 +13,8 @@ async function memberConversation(id: string, userId: string) {
   const [member] = await sql`
     select c.id, cp.last_seen_at,
       (other.deleted_at is null and me.deleted_at is null and
-       exists(select 1 from chat_messages m where m.conversation_id=c.id and m.user_id=me.user_id and m.deleted_at is null) and
-       exists(select 1 from chat_messages m where m.conversation_id=c.id and m.user_id=other.user_id and m.deleted_at is null)) as visible, c.direct_key, other.last_read_at as peer_read_at,
+       exists(select 1 from chat_visible_messages m where m.conversation_id=c.id and m.user_id=me.user_id and m.deleted_at is null) and
+       exists(select 1 from chat_visible_messages m where m.conversation_id=c.id and m.user_id=other.user_id and m.deleted_at is null)) as visible, c.direct_key, other.last_read_at as peer_read_at,
       u.id as other_id, coalesce(cp.display_name, u.name) as other_name,
       u.image as other_image, cp.username as other_username
     from chat_conversations c
@@ -36,6 +36,7 @@ export async function GET(
     const conversation = await memberConversation(id, user.id);
     if (!conversation) return fail("Chat unavailable", 404);
 
+    const handlesExpiry = req.headers.get("x-groove-expiry") === "1";
     const afterRaw = req.nextUrl.searchParams.get("after");
     if (afterRaw && !/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/.test(afterRaw)) {
       return fail("Invalid cursor");
@@ -45,7 +46,7 @@ export async function GET(
       return fail("Invalid page", 400);
     }
     const older = before ? sql`and (m.created_at, m.id) < (
-      select created_at, id from chat_messages where id = ${before} and conversation_id = ${id}
+      select created_at, id from chat_visible_messages where id = ${before} and conversation_id = ${id}
     )` : sql``;
     // Bind as text first so postgres.js does not round the cursor to JavaScript milliseconds.
     const afterFilter = afterRaw ? sql`and m.created_at > ${afterRaw}::text::timestamptz` : sql``;
@@ -53,13 +54,15 @@ export async function GET(
     const rows = await sql`
       select m.id, m.conversation_id as "conversationId", m.user_id as "userId",
         coalesce(author.display_name, u.name) as "userName", u.image as "userImage",
-        m.content, m.reply_to_id as "replyToId", rm.content as "replyContent",
+        case when m.expires_at is null or ${handlesExpiry}::boolean then m.content
+          else 'Update Groove to view this disappearing message' end as content,
+        m.reply_to_id as "replyToId", rm.content as "replyContent",
         ru.id as "replyUserId", coalesce(reply_author.display_name, ru.name) as "replyUserName",
         m.attachment_file_id as "attachmentFileId", m.attachment_name as "attachmentName",
         m.attachment_mime as "attachmentMime", m.attachment_size as "attachmentSize",
         m.pinned_at is not null as pinned,
         exists(select 1 from chat_saved s where s.user_id=${user.id} and s.message_id=m.id) as saved,
-        m.edited_at as "editedAt", m.forwarded, m.created_at as "createdAt",
+        m.expires_at as "expiresAt", m.edited_at as "editedAt", m.forwarded, m.created_at as "createdAt",
         to_char(m.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor,
         coalesce((
           select json_agg(json_build_object('emoji',r.emoji,'count',r.count,'mine',r.mine))
@@ -68,10 +71,10 @@ export async function GET(
             from chat_reactions where message_id = m.id group by emoji
           ) r
         ), '[]'::json) as reactions
-      from chat_messages m
+      from chat_visible_messages m
       join "user" u on u.id = m.user_id
       left join chat_profiles author on author.user_id = m.user_id
-      left join chat_messages rm on rm.id = m.reply_to_id and rm.deleted_at is null and rm.conversation_id = m.conversation_id
+      left join chat_visible_messages rm on rm.id = m.reply_to_id and rm.expires_at is null and rm.deleted_at is null and rm.conversation_id = m.conversation_id
         and not exists (select 1 from chat_hidden h where h.user_id = ${user.id} and h.message_id = rm.id)
       left join "user" ru on ru.id = rm.user_id
       left join chat_profiles reply_author on reply_author.user_id = rm.user_id
@@ -124,7 +127,7 @@ export async function POST(
     if (!input) return fail("Message required");
     if (input.replyToId) {
       const [reply] = await sql`
-        select id from chat_messages
+        select id from chat_visible_messages
         where id = ${input.replyToId} and conversation_id = ${id} and deleted_at is null
           and not exists (select 1 from chat_hidden where user_id = ${user.id} and message_id = ${input.replyToId})`;
       if (!reply) return fail("Reply unavailable", 404);
@@ -150,7 +153,7 @@ export async function POST(
           m.attachment_file_id as "attachmentFileId", m.attachment_name as "attachmentName",
           m.attachment_mime as "attachmentMime", m.attachment_size as "attachmentSize",
           m.created_at as "createdAt"
-        from chat_messages m join "user" u on u.id = m.user_id
+        from chat_visible_messages m join "user" u on u.id = m.user_id
         left join chat_profiles author on author.user_id = m.user_id
         where m.id = ${inserted.id}`;
       if (!result) throw new Error("Missing message author");

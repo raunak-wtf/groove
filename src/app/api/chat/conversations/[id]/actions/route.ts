@@ -53,8 +53,8 @@ export async function POST(
 
     const result = await db.$client.begin(async (tx) => {
       const rows = await tx`
-        select m.id, m.user_id, starts_with(m.content, ${privatePrefix}) as encrypted
-        from chat_messages m
+        select m.id, m.user_id, m.expires_at, starts_with(m.content, ${privatePrefix}) as encrypted
+        from chat_visible_messages m
         join chat_conversations c on c.id = m.conversation_id and not c.is_group
         join chat_members me on me.conversation_id = c.id and me.user_id = ${user.id}
         where c.id = ${id} and me.deleted_at is null and m.deleted_at is null
@@ -62,6 +62,7 @@ export async function POST(
           and not exists (select 1 from chat_hidden h where h.user_id = me.user_id and h.message_id = m.id)
         order by m.id for update of m`;
       if (rows.length !== ids.length) return null;
+      if (!["delete", "hide"].includes(action) && rows.some(m => m.expires_at)) return null;
       if (
         ["edit", "delete"].includes(action) &&
         rows.some((m) => m.user_id !== user.id)
@@ -71,7 +72,7 @@ export async function POST(
         return null;
       if (action === "save") {
         await tx`insert into chat_saved(user_id,message_id)
-          select ${user.id},id from chat_messages where id in ${tx(ids)} on conflict do nothing`;
+          select ${user.id},id from chat_visible_messages where id in ${tx(ids)} on conflict do nothing`;
       } else if (action === "unsave") {
         await tx`delete from chat_saved where user_id = ${user.id} and message_id in ${tx(ids)}`;
       } else if (action === "pin" || action === "unpin") {
@@ -79,7 +80,7 @@ export async function POST(
           where id in ${tx(ids)}`;
       } else if (action === "hide") {
         await tx`insert into chat_hidden(user_id,message_id)
-          select ${user.id},id from chat_messages where id in ${tx(ids)} on conflict do nothing`;
+          select ${user.id},id from chat_visible_messages where id in ${tx(ids)} on conflict do nothing`;
       } else if (action === "delete") {
         await tx`update chat_messages set deleted_at = now() where id in ${tx(ids)}`;
       } else if (action === "edit") {
@@ -90,7 +91,7 @@ export async function POST(
           join chat_members me on me.conversation_id = c.id and me.user_id = ${user.id}
           join chat_members other on other.conversation_id = c.id and other.user_id <> me.user_id
           where c.id = ${target} and not c.is_group and me.deleted_at is null
-            and not exists (select 1 from chat_messages m where m.conversation_id = c.id
+            and not exists (select 1 from chat_visible_messages m where m.conversation_id = c.id
               and starts_with(m.content, ${privatePrefix})) for update of c`;
         if (!peer) return null;
         await tx`
@@ -99,7 +100,7 @@ export async function POST(
           select ${target},${user.id},content,attachment_file_id,attachment_name,
             attachment_mime,attachment_size,true,
             statement_timestamp() + row_number() over(order by created_at,id) * interval '1 microsecond'
-          from chat_messages where id in ${tx(ids)}`;
+          from chat_visible_messages where id in ${tx(ids)}`;
         await tx`update chat_members set deleted_at = null where conversation_id = ${target}`;
         await tx`update chat_conversations set updated_at = now() where id = ${target}`;
         return { peer: String(peer.user_id) };

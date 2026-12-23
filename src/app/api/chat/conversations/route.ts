@@ -13,16 +13,16 @@ export function GET(req: NextRequest) {
     const rows = await sql`
       select c.id, cp.last_seen_at,
       (other.deleted_at is null and me.deleted_at is null and
-       exists(select 1 from chat_messages m where m.conversation_id=c.id and m.user_id=me.user_id and m.deleted_at is null) and
-       exists(select 1 from chat_messages m where m.conversation_id=c.id and m.user_id=other.user_id and m.deleted_at is null)) as visible, c.updated_at,
+       exists(select 1 from chat_visible_messages m where m.conversation_id=c.id and m.user_id=me.user_id and m.deleted_at is null) and
+       exists(select 1 from chat_visible_messages m where m.conversation_id=c.id and m.user_id=other.user_id and m.deleted_at is null)) as visible, c.updated_at,
         other.user_id as other_id, coalesce(cp.display_name, u.name) as other_name, u.image as other_image,
         cp.username as other_username,
-        lm.id as last_id, lm.user_id as last_user_id, lm.content as last_content,
+        lm.id as last_id, lm.user_id as last_user_id, case when lm.expires_at is null then lm.content else 'Disappearing message' end as last_content, lm.expires_at,
         lm.attachment_file_id as last_attachment_file_id, lm.attachment_name as last_attachment_name,
         lm.attachment_mime as last_attachment_mime, lm.attachment_size as last_attachment_size,
         lm.created_at as last_created_at,
         (
-          select count(*)::int from chat_messages unread
+          select count(*)::int from chat_visible_messages unread
           where unread.conversation_id = c.id
             and unread.user_id <> ${user.id}
             and unread.created_at > coalesce(me.last_read_at, '-infinity'::timestamptz)
@@ -36,7 +36,7 @@ export function GET(req: NextRequest) {
       join "user" u on u.id = other.user_id
       left join chat_profiles cp on cp.user_id = other.user_id
       left join lateral (
-        select * from chat_messages msg
+        select * from chat_visible_messages msg
         where conversation_id = c.id and deleted_at is null
           and not exists (select 1 from chat_hidden h where h.user_id = me.user_id and h.message_id = msg.id)
         order by created_at desc limit 1
@@ -60,6 +60,7 @@ export function GET(req: NextRequest) {
               attachmentMime: row.last_attachment_mime,
               attachmentSize: row.last_attachment_size,
               createdAt: row.last_created_at,
+              expiresAt: row.expires_at,
             })
           : null;
         return {

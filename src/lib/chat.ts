@@ -132,6 +132,7 @@ export function serializeMessage(
           content: String(row.replyContent ?? ""),
         }
       : null,
+    expiresAt: row.expiresAt ? new Date(row.expiresAt as string | Date).toISOString() : null,
     editedAt: row.editedAt ? new Date(row.editedAt as string | Date).toISOString() : null,
     forwarded: !!row.forwarded,
     saved: !!row.saved,

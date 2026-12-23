@@ -20,7 +20,7 @@ export async function pushChat(userId: string, thread: string) {
         (extract(epoch from m.created_at) * 1000000)::bigint::text as stamp,
         coalesce(nullif(trim(p.display_name), ''), u.name) as sender
       from chat_members me
-      join chat_messages m on m.conversation_id = me.conversation_id
+      join chat_visible_messages m on m.conversation_id = me.conversation_id
       join "user" u on u.id = m.user_id
       left join chat_profiles p on p.user_id = m.user_id
       where me.user_id = ${userId} and me.conversation_id = ${thread}

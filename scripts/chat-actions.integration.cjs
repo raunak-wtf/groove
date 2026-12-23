@@ -57,7 +57,7 @@ sql
       "@/lib/api": {
         handle: (f) => f(),
         ok: (x) => x,
-        fail: (error, status) => ({ error, status }),
+        fail: (error, status = 400) => ({ error, status }),
       },
       "@/lib/session": { requireUser: async () => ({ user: { id: who } }) },
       "@/lib/chat-push": {},
@@ -73,6 +73,7 @@ sql
       imports,
     );
     const req = {
+      headers: new Headers({ "X-Groove-Expiry": "1" }),
       nextUrl: new URL("http://localhost"),
       json: async () => ({ content: "test" }),
     };
@@ -250,6 +251,82 @@ sql
     assert.equal((await route.GET(req, { params: { id } })).status, 404);
     console.log(
       "PASS transaction, display name, both events, recipient read, nonmember rejected",
+    );
+    const pushes = [];
+    imports["@/lib/chat-push"] = {
+      pushChat: async (...args) => pushes.push(args),
+    };
+    const worker = load("src/lib/chat-timer.ts", imports);
+    imports["@/lib/chat-timer"] = worker;
+    const timed = load(
+      "src/app/api/chat/conversations/[id]/timed/route.ts",
+      imports,
+    );
+    const context = { params: { id } };
+    const send = (sendAt, lifetime) =>
+      timed.POST(
+        { json: async () => ({ content: "later", sendAt, lifetime }) },
+        context,
+      );
+    const pending = async () => (await timed.GET(req, context)).messages;
+    const cancel = (key) =>
+      timed.DELETE(
+        { nextUrl: new URL("http://localhost/?message=" + key) },
+        context,
+      );
+    const future = Date.now() + 60000;
+    assert.equal((await send(future, 60)).status, 404);
+    who = "a";
+    assert.equal((await send(Date.now() - 1, 60)).status, 400);
+    assert.equal((await send(future, 72)).status, 400);
+    assert.equal((await send(future, 60)).scheduled, true);
+    const [queued] = await pending();
+    assert.ok(queued.id);
+    who = "b";
+    assert.equal((await pending()).length, 0);
+    assert.equal((await cancel(queued.id)).status, 409);
+    assert.ok(!(await get()).messages.some((m) => m.id === queued.id));
+    who = "a";
+    assert.ok((await cancel(queued.id)).cancelled);
+    assert.equal((await pending()).length, 0);
+    await send(future, 60);
+    const [due] = await pending();
+    await tx`update chat_scheduled set send_at=now()-interval '1 minute'`;
+    // Simulate a restart with a due message in the database. No phone or HTTP request wakes it.
+    const stop = worker.startChatWorker();
+    try {
+      for (let i = 0; i < 200 && !pushes.length; ++i)
+        await new Promise((resolve) => setTimeout(resolve, 50));
+    } finally {
+      stop();
+    }
+    assert.equal(pushes.length, 1);
+    await worker.drainTimers();
+    assert.deepEqual(pushes, [["b", id]]);
+    assert.equal((await pending()).length, 0);
+    who = "b";
+    const delivered = (await get()).messages.filter((m) => m.id === due.id);
+    assert.equal(delivered.length, 1);
+    assert.ok(delivered[0].expiresAt);
+    const legacy = await route.GET({ ...req, headers: new Headers() }, context);
+    assert.match(
+      legacy.messages.find((m) => m.id === due.id).content,
+      /Update Groove/,
+    );
+    assert.equal(delivered[0].content, "later");
+    for (const op of ["save", "pin", "forward"])
+      assert.equal((await act(op, [due.id], { target: other })).status, 403);
+    await tx`update chat_messages set expires_at=now()-interval '1 minute' where id=${due.id}`;
+    assert.ok(!(await get()).messages.some((m) => m.id === due.id));
+    await worker.drainTimers();
+    assert.equal(
+      (await tx`select id from chat_messages where id=${due.id}`).length,
+      0,
+    );
+    assert.equal((await send(null, 3600)).scheduled, false);
+    assert.ok((await get()).messages.some((m) => m.expiresAt));
+    console.log(
+      "PASS schedule, isolation, cancellation, delivery once, expiry cutoff and cleanup",
     );
     throw new Error("rollback");
   })

@@ -8,6 +8,7 @@ const { values } = parseArgs({ options: {
 }});
 const hostname = values.hostname;
 const port = Number(values.port);
+process.env.GROOVE_CHAT_WORKER ??= "1";
 const app = next({ dev: false, hostname, port });
 await app.prepare();
 const server = createChatServer(app.getRequestHandler());

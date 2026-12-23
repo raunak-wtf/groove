@@ -83,3 +83,23 @@ CREATE TABLE IF NOT EXISTS chat_saved (
  PRIMARY KEY(user_id,message_id)
 );
 CREATE INDEX IF NOT EXISTS chat_saved_recent ON chat_saved(user_id,saved_at DESC);
+
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS expires_at timestamptz;
+CREATE INDEX IF NOT EXISTS chat_expiry_idx ON chat_messages(expires_at) WHERE expires_at IS NOT NULL;
+
+-- Read-time cutoff also covers downtime and delays in physical cleanup.
+CREATE OR REPLACE VIEW chat_visible_messages AS
+ SELECT * FROM chat_messages WHERE deleted_at IS NULL
+ AND (expires_at IS NULL OR expires_at > statement_timestamp());
+
+CREATE TABLE IF NOT EXISTS chat_scheduled (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ conversation_id uuid NOT NULL,
+ user_id text NOT NULL,
+ content text NOT NULL CHECK (length(content) BETWEEN 1 AND 4000),
+ send_at timestamptz NOT NULL,
+ lifetime integer NOT NULL DEFAULT 0 CHECK (lifetime IN (0,60,3600,86400,604800)),
+ FOREIGN KEY(conversation_id,user_id) REFERENCES chat_members(conversation_id,user_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS chat_schedule_due ON chat_scheduled(send_at);
+CREATE INDEX IF NOT EXISTS chat_schedule_user ON chat_scheduled(user_id, conversation_id, send_at);
