@@ -64,3 +64,22 @@ CREATE TABLE IF NOT EXISTS chat_devices (
  token text NOT NULL UNIQUE,
  updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE chat_profiles ADD COLUMN IF NOT EXISTS last_seen_at timestamptz;
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS edited_at timestamptz;
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS forwarded boolean NOT NULL DEFAULT false;
+
+CREATE TABLE IF NOT EXISTS chat_hidden (
+ user_id text NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
+ message_id uuid NOT NULL REFERENCES chat_messages(id) ON DELETE CASCADE,
+ PRIMARY KEY(user_id,message_id)
+);
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS pinned_at timestamptz;
+CREATE INDEX IF NOT EXISTS chat_pins_idx ON chat_messages(conversation_id,pinned_at DESC) WHERE pinned_at IS NOT NULL;
+CREATE TABLE IF NOT EXISTS chat_saved (
+ user_id text NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
+ message_id uuid NOT NULL REFERENCES chat_messages(id) ON DELETE CASCADE,
+ saved_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(user_id,message_id)
+);
+CREATE INDEX IF NOT EXISTS chat_saved_recent ON chat_saved(user_id,saved_at DESC);

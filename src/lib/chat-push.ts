@@ -24,6 +24,7 @@ export async function pushChat(userId: string, thread: string) {
       join "user" u on u.id = m.user_id
       left join chat_profiles p on p.user_id = m.user_id
       where me.user_id = ${userId} and me.conversation_id = ${thread}
+        and not exists (select 1 from chat_hidden h where h.user_id = ${userId} and h.message_id = m.id)
         and m.user_id <> me.user_id and me.deleted_at is null and m.deleted_at is null
         and m.created_at > coalesce(me.last_read_at, '-infinity'::timestamptz)
       order by m.created_at desc, m.id desc limit 1`;

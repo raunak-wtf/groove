@@ -25,6 +25,7 @@ function installChatLive(server, now) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 128 });
   const tickets = new Map();
   const accounts = new Map();
+  const leaving = new Map();
   const timer = setInterval(() => {
     for (const [token, ticket] of tickets)
       if (ticket.until <= now()) tickets.delete(token);
@@ -54,6 +55,9 @@ function installChatLive(server, now) {
     wss.handleUpgrade(req, socket, head, ws => {
       const group = accounts.get(ticket.user) ?? new Set();
       if (group.size >= 8) return ws.terminate();
+      const first = !group.size && !leaving.has(ticket.user);
+      clearTimeout(leaving.get(ticket.user));
+      leaving.delete(ticket.user);
       group.add(ws);
       accounts.set(ticket.user, group);
       ws.alive = true;
@@ -63,16 +67,27 @@ function installChatLive(server, now) {
       ws.on("error", () => ws.terminate());
       ws.on("close", () => {
         group.delete(ws);
-        if (!group.size) accounts.delete(ticket.user);
+        if (!group.size) {
+          accounts.delete(ticket.user);
+          // Avoid flicker when switching between the inbox and a thread.
+          const timeout = setTimeout(() => {
+            leaving.delete(ticket.user);
+            ticket.presence?.(ticket.user, false);
+          }, 5000);
+          timeout.unref();
+          leaving.set(ticket.user, timeout);
+        }
       });
       ws.send("ready");
+      if (first) ticket.presence?.(ticket.user, true);
     });
   });
   return {
-    issue(user) {
+    online(user) { return accounts.has(user) || leaving.has(user); },
+    issue(user, presence) {
       if (tickets.size >= 4096) return null;
       const token = randomUUID();
-      tickets.set(token, { user, until: now() + 15000 });
+      tickets.set(token, { user, presence, until: now() + 15000 });
       return token;
     },
     publish(user, id, kind) {

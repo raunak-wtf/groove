@@ -18,7 +18,8 @@ export async function POST(
     const [message] = await db.$client`
       select m.id, m.conversation_id from chat_messages m
       join chat_members member on member.conversation_id = m.conversation_id
-      where m.id = ${id} and member.user_id = ${user.id} and m.deleted_at is null`;
+      where m.id = ${id} and member.user_id = ${user.id} and not exists (select 1 from chat_hidden h where h.user_id = ${user.id} and h.message_id = m.id)
+        and m.deleted_at is null`;
     if (!message) return fail("Message unavailable", 404);
 
     let removed = false;

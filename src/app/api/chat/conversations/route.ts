@@ -1,3 +1,4 @@
+import { chatLive } from "@/lib/chat-live";
 import type { NextRequest } from "next/server";
 import { db } from "@/db";
 import { fail, handle, ok } from "@/lib/api";
@@ -10,7 +11,10 @@ export function GET(req: NextRequest) {
   return handle(async () => {
     const { user } = await requireUser(req);
     const rows = await sql`
-      select c.id, c.updated_at,
+      select c.id, cp.last_seen_at,
+      (other.deleted_at is null and me.deleted_at is null and
+       exists(select 1 from chat_messages m where m.conversation_id=c.id and m.user_id=me.user_id and m.deleted_at is null) and
+       exists(select 1 from chat_messages m where m.conversation_id=c.id and m.user_id=other.user_id and m.deleted_at is null)) as visible, c.updated_at,
         other.user_id as other_id, coalesce(cp.display_name, u.name) as other_name, u.image as other_image,
         cp.username as other_username,
         lm.id as last_id, lm.user_id as last_user_id, lm.content as last_content,
@@ -23,6 +27,7 @@ export function GET(req: NextRequest) {
             and unread.user_id <> ${user.id}
             and unread.created_at > coalesce(me.last_read_at, '-infinity'::timestamptz)
             and unread.deleted_at is null
+            and not exists (select 1 from chat_hidden h where h.user_id = me.user_id and h.message_id = unread.id)
         ) as unread
       from chat_conversations c
       join chat_members me on me.conversation_id = c.id and me.user_id = ${user.id}
@@ -31,8 +36,9 @@ export function GET(req: NextRequest) {
       join "user" u on u.id = other.user_id
       left join chat_profiles cp on cp.user_id = other.user_id
       left join lateral (
-        select * from chat_messages
+        select * from chat_messages msg
         where conversation_id = c.id and deleted_at is null
+          and not exists (select 1 from chat_hidden h where h.user_id = me.user_id and h.message_id = msg.id)
         order by created_at desc limit 1
       ) lm on true
       where c.is_group = false
@@ -60,6 +66,7 @@ export function GET(req: NextRequest) {
           id: row.id,
           user: {
             id: row.other_id,
+            online: row.visible && !!chatLive()?.online(row.other_id),
             username: row.other_username,
             name: row.other_name,
             image: row.other_image,

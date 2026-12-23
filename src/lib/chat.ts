@@ -124,7 +124,7 @@ export function serializeMessage(
     content: String(row.content ?? ""),
     attachment,
     replyToId: row.replyToId ? String(row.replyToId) : null,
-    replyTo: row.replyToId
+    replyTo: row.replyToId && row.replyUserId
       ? {
           id: String(row.replyToId),
           userId: String(row.replyUserId ?? ""),
@@ -132,6 +132,10 @@ export function serializeMessage(
           content: String(row.replyContent ?? ""),
         }
       : null,
+    editedAt: row.editedAt ? new Date(row.editedAt as string | Date).toISOString() : null,
+    forwarded: !!row.forwarded,
+    saved: !!row.saved,
+    pinned: !!row.pinned,
     createdAt: new Date(row.createdAt as string | Date).toISOString(),
     reactions,
   };

@@ -1,0 +1,266 @@
+// Run against a disposable TLS PostgreSQL database with CHAT_TEST_DB_URL set.
+// All fixtures and DDL stay in pg_temp. Push transport and sessions are stubbed.
+if (!process.env.CHAT_TEST_DB_URL)
+  throw Error("Set CHAT_TEST_DB_URL to a test database");
+const fs = require("fs"),
+  assert = require("node:assert/strict");
+const sql = require("postgres")(
+  process.env.CHAT_TEST_DB_URL.replace("channel_binding=require", ""),
+  {
+    prepare: false,
+    ssl: "require",
+    max: 1,
+    connect_timeout: 6,
+    onnotice: () => {},
+  },
+);
+function load(path, imports = {}) {
+  const mod = { exports: {} };
+  // Load the actual route with a transaction-scoped client and a synthetic session.
+  const ts = require("typescript");
+  const code = ts.transpileModule(fs.readFileSync(path, "utf8"), {
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.CommonJS,
+    },
+  }).outputText;
+  new Function("module", "exports", "require", code)(
+    mod,
+    mod.exports,
+    (id) => imports[id] || require(id),
+  );
+  return mod.exports;
+}
+sql
+  .begin(async (tx) => {
+    await tx`create temporary table "user"(id text primary key,name text,image text) on commit drop`;
+    await tx`set local search_path = pg_temp`;
+    await tx`create temporary table "session"(id text primary key, user_id text, expires_at timestamptz) on commit drop`;
+    await tx
+      .unsafe(
+        fs
+          .readFileSync("scripts/chat.sql", "utf8")
+          .replaceAll("CREATE TABLE IF NOT EXISTS", "CREATE TEMPORARY TABLE"),
+      )
+      .simple();
+    await tx`insert into "user" values ('a','A'),('b','B')`;
+    await tx`insert into chat_profiles(user_id,username,display_name) values('a','alice','Alice')`;
+    const [{ id }] =
+      await tx`insert into chat_conversations default values returning id`;
+    await tx`insert into chat_members(conversation_id,user_id) values(${id},'a'),(${id},'b')`;
+    tx.begin = (fn) => tx.savepoint(fn);
+    let who = "a";
+    const events = [];
+    const imports = {
+      "@/db": { db: { $client: tx } },
+      "@/lib/chat": load("src/lib/chat.ts"),
+      "@/lib/api": {
+        handle: (f) => f(),
+        ok: (x) => x,
+        fail: (error, status) => ({ error, status }),
+      },
+      "@/lib/session": { requireUser: async () => ({ user: { id: who } }) },
+      "@/lib/chat-push": {},
+      "next/server": { after: () => {} },
+    };
+    process.grooveLive = {
+      online: () => true,
+      publish: (...args) => events.push(args),
+    };
+    imports["@/lib/chat-live"] = load("src/lib/chat-live.ts", imports);
+    const route = load(
+      "src/app/api/chat/conversations/[id]/messages/route.ts",
+      imports,
+    );
+    const req = {
+      nextUrl: new URL("http://localhost"),
+      json: async () => ({ content: "test" }),
+    };
+    const result = await route.POST(req, { params: { id } });
+    assert.equal(result.message.userName, "Alice");
+    assert.deepEqual(events, [
+      ["a", id, "message"],
+      ["b", id, "message"],
+    ]);
+    who = "b";
+    const page = await route.GET(req, { params: { id } });
+    assert.equal(page.messages.length, 1);
+    assert.equal(page.messages[0].id, result.message.id);
+    await tx`insert into "session" values ('sess','b',now()+interval '1 day')`;
+    await tx`insert into chat_devices(session_id,token) values ('sess','fake')`;
+    const [{ id: other }] =
+      await tx`insert into chat_conversations default values returning id`;
+    await tx`insert into chat_members(conversation_id,user_id) values(${other},'a'),(${other},'b')`;
+    const [{ id: wrong }] =
+      await tx`insert into chat_messages(conversation_id,user_id,content) values(${other},'a','other') returning id`;
+    const read = load(
+      "src/app/api/chat/conversations/[id]/read/route.ts",
+      imports,
+    );
+    const mark = (through) =>
+      read.POST({ json: async () => ({ through }) }, { params: { id } });
+    const calls = [];
+    global.fetch = async (url, opts) => {
+      calls.push(JSON.parse(opts.body).message.data);
+      return { ok: true };
+    };
+    process.env.GROOVE_FCM_PROJECT = "fake";
+    const push = load("src/lib/chat-push.ts", {
+      ...imports,
+      "google-auth-library": {
+        GoogleAuth: class {
+          getAccessToken() {
+            return "fake";
+          }
+        },
+      },
+    });
+    async function summary(count) {
+      await push.pushChat("b", id);
+      assert.equal(calls.length, 1);
+      const data = calls.pop();
+      assert.equal(data.sender, "Alice");
+      assert.equal(data.thread, id);
+      assert.equal(data.unread, String(count));
+      assert.deepEqual(Object.keys(data).sort(), [
+        "kind",
+        "message",
+        "recipient",
+        "sender",
+        "stamp",
+        "thread",
+        "unread",
+      ]);
+      assert.ok(Number(data.stamp) > 0);
+      return data.message;
+    }
+    const first = await summary(1);
+    const [{ id: second }] =
+      await tx`insert into chat_messages(conversation_id,user_id,content,created_at) values(${id},'a','secret',now()+interval '1 second') returning id`;
+    assert.equal(await summary(2), second);
+    assert.equal((await mark(wrong)).status, 404);
+    assert.ok((await mark(first)).read);
+    assert.equal(await summary(1), second);
+    await tx`insert into chat_messages(conversation_id,user_id,content,created_at) select ${id},'a','private',now()+i*interval '1 second' from generate_series(2,7) i`;
+    const latest = await summary(4);
+    await mark(latest);
+    await mark(first);
+    await push.pushChat("b", id);
+    assert.equal(calls.length, 0);
+    console.log(
+      "PASS unread counts, privacy, isolated senders, stale and cross-thread read actions",
+    );
+    const actions = load(
+      "src/app/api/chat/conversations/[id]/actions/route.ts",
+      imports,
+    );
+    const act = (action, ids, extra = {}) =>
+      actions.POST(
+        { json: async () => ({ action, ids, ...extra }) },
+        { params: { id } },
+      );
+    const get = () => route.GET(req, { params: { id } });
+    assert.equal((await get()).conversation.user.online, false);
+    const reply = (
+      await route.POST(
+        { json: async () => ({ content: "response", replyToId: first }) },
+        { params: { id } },
+      )
+    ).message;
+    assert.equal((await get()).conversation.user.online, true);
+    await imports["@/lib/chat-live"].presenceChanged("a", false);
+    assert.ok((await get()).conversation.user.lastSeen);
+    const inbox = load("src/app/api/chat/conversations/route.ts", imports);
+    assert.ok(
+      (await inbox.GET(req)).conversations.find((c) => c.id === id).user.online,
+    );
+    assert.equal(
+      (await act("edit", [first], { content: "not mine" })).status,
+      403,
+    );
+    assert.equal((await act("delete", [first, reply.id])).status, 403);
+    assert.equal(
+      (await act("edit", [reply.id], { content: "Updated" })).count,
+      1,
+    );
+    assert.ok((await get()).messages.find((m) => m.id === reply.id).editedAt);
+    assert.equal(
+      (await act("forward", [first, second], { target: other })).count,
+      2,
+    );
+    const copied = (
+      await route.GET(req, { params: { id: other } })
+    ).messages.filter((m) => m.forwarded);
+    assert.deepEqual(
+      copied.map((m) => m.content),
+      ["test", "secret"],
+    );
+    const marks = load("src/app/api/chat/marks/route.ts", imports);
+    const list = (query = "") =>
+      marks.GET({ nextUrl: new URL("http://localhost/?" + query) });
+    assert.equal((await act("save", [first])).count, 1);
+    assert.equal((await act("pin", [first])).count, 1);
+    assert.equal((await list()).messages.length, 1);
+    who = "a";
+    assert.equal((await list()).messages.length, 0);
+    assert.equal((await list("thread=" + id)).messages.length, 1);
+    who = "b";
+    assert.equal((await act("hide", [first])).count, 1);
+    assert.equal((await list()).messages.length, 0);
+    assert.equal((await list("thread=" + id)).messages.length, 0);
+    assert.equal(
+      (await get()).messages.find((m) => m.id === reply.id).replyToId,
+      first,
+    );
+    console.log(
+      "PASS private saves, shared pins, hidden marks, preserved reply binding",
+    );
+    assert.ok(!(await get()).messages.some((m) => m.id === first));
+    assert.equal(
+      (await get()).messages.find((m) => m.id === reply.id).replyTo,
+      null,
+    );
+    assert.equal(
+      (await act("forward", [first], { target: other })).status,
+      403,
+    );
+    assert.equal((await act("delete", [reply.id])).count, 1);
+    who = "a";
+    assert.ok((await get()).messages.some((m) => m.id === first));
+    assert.ok(!(await get()).messages.some((m) => m.id === reply.id));
+    const privateMsg = (
+      await route.POST(
+        { json: async () => ({ content: "GroovePrivate1.test" }) },
+        { params: { id } },
+      )
+    ).message;
+    assert.equal(
+      (await act("forward", [privateMsg.id], { target: other })).status,
+      403,
+    );
+    assert.equal(
+      (await act("edit", [privateMsg.id], { content: "bad" })).status,
+      403,
+    );
+    who = "c";
+    assert.equal((await act("hide", [first])).status, 403);
+    console.log(
+      "PASS reciprocal presence, inbox, edit authorization, multi-delete, forwarding, private restrictions and hide isolation",
+    );
+    assert.equal((await route.GET(req, { params: { id } })).status, 404);
+    console.log(
+      "PASS transaction, display name, both events, recipient read, nonmember rejected",
+    );
+    throw new Error("rollback");
+  })
+  .catch((e) => {
+    if (e.message !== "rollback") {
+      console.error(
+        "Integration test failed",
+        e.code || e.name,
+        e instanceof assert.AssertionError ? e.message : "",
+      );
+      process.exitCode = 1;
+    }
+  })
+  .finally(() => sql.end());
