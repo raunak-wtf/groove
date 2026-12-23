@@ -25,6 +25,7 @@
     "db:mobile": "tsx scripts/mobile-sync.ts",
     "db:chat": "tsx scripts/chat.ts",
     "test:mobile": "tsx --test scripts/mobile-sync.test.ts",
+    "test:auth": "tsx --test scripts/auth-options.test.ts",
     "test:chat": "tsx --test scripts/chat.test.ts scripts/chat-live.test.mjs"
   },
   "dependencies": {

@@ -56,9 +56,16 @@ export const auth = betterAuth({
   emailVerification: {
     sendVerificationEmail: options.email ? emailLink("Verify your Groove email") : undefined,
   },
+  account: {
+    accountLinking: {
+      enabled: true,
+      requireLocalEmailVerified: true,
+      allowDifferentEmails: false,
+    },
+  },
   socialProviders: {
     google: options.google
-      ? { clientId: process.env.GOOGLE_CLIENT_ID!, clientSecret: process.env.GOOGLE_CLIENT_SECRET! }
+      ? { clientId: process.env.GOOGLE_CLIENT_ID!.trim(), clientSecret: process.env.GOOGLE_CLIENT_SECRET!.trim() }
       : undefined,
   },
   // Protect sign-in routes even on temporary public tunnels.

@@ -10,6 +10,8 @@ type Account = {
   sessions: { id: string; current: boolean; user_agent: string; created_at: string }[];
   hidden: { id: string; title: string }[];
   email: boolean;
+  google: boolean;
+  googleLinked: boolean;
 };
 type Device = {
   id: string;
@@ -25,6 +27,7 @@ type ScrobbleState = {
   lastfm: ScrobbleStatus & { configured: boolean };
 };
 export default function Settings() {
+  const [linking, setLinking] = useState(false);
   const [account, setAccount] = useState<Account>(),
     [devices, setDevices] = useState<Device[]>([]),
     [scrobble, setScrobble] = useState<ScrobbleState>(),
@@ -46,6 +49,12 @@ export default function Settings() {
         setSpotify(!!sp?.configured);
       })
       .catch(() => toast("Couldn’t load account", "error"));
+  useEffect(() => {
+    if (new URLSearchParams(location.search).get("link") === "failed") {
+      toast("Google wasn’t connected. Choose the same email as your Groove account.", "error");
+      history.replaceState(null,"","/settings");
+    }
+  }, [toast]);
   useEffect(() => {
     void load();
   }, []);
@@ -314,6 +323,22 @@ export default function Settings() {
           />
           <button className="chip">Save</button>
         </form>
+        {account?.google && (
+          <div className="space-y-2">
+            <p className="font-bold">Google sign-in</p>
+            {account.googleLinked ? <p className="text-sm text-mist">Connected to {data?.user.email}</p> : <>
+              <p className="text-sm text-mist">Choose the Google account for {data?.user.email} to keep your library and chats.</p>
+              <button className="chip" disabled={linking} onClick={async () => {
+                setLinking(true);
+                try {
+                  const result = await authClient.linkSocial({provider:"google", callbackURL:"/settings", errorCallbackURL:"/settings?link=failed"});
+                  if (result.error) toast("Couldn’t connect Google. Check your email and try again.", "error");
+                } catch { toast("Couldn’t reach Google. Try again.", "error"); }
+                finally { setLinking(false); }
+              }}>{linking ? "Connecting…" : "Connect Google"}</button>
+            </>}
+          </div>
+        )}
         {account?.email && !data?.user.emailVerified && (
           <button
             className="chip"

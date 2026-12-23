@@ -35,7 +35,11 @@ export function GET(req: NextRequest) {
       await sql`select id,user_agent,created_at,id=${session.id} as current from session where user_id=${user.id} and expires_at>now() order by created_at desc`;
     const hidden =
       await sql`select s.id,s.title from listener_signals l join songs s on s.id=l.song_id where l.user_id=${user.id} and l.hidden`;
-    return ok({ sessions, hidden, email: authOptions().email });
+    const options = authOptions();
+    const [google] = options.google
+      ? await sql`select 1 from account where user_id=${user.id} and provider_id='google' limit 1`
+      : [];
+    return ok({ sessions, hidden, email: options.email, google: options.google, googleLinked: !!google });
   });
 }
 export function DELETE(req: NextRequest) {
