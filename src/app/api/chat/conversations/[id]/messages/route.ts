@@ -11,10 +11,10 @@ const sql = db.$client;
 
 async function memberConversation(id: string, userId: string) {
   const [member] = await sql`
-    select c.id, cp.last_seen_at,
+    select c.id, to_char(cp.last_seen_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as last_seen_at,
       (other.deleted_at is null and me.deleted_at is null and
        exists(select 1 from chat_visible_messages m where m.conversation_id=c.id and m.user_id=me.user_id and m.deleted_at is null) and
-       exists(select 1 from chat_visible_messages m where m.conversation_id=c.id and m.user_id=other.user_id and m.deleted_at is null)) as visible, c.direct_key, other.last_read_at as peer_read_at,
+       exists(select 1 from chat_visible_messages m where m.conversation_id=c.id and m.user_id=other.user_id and m.deleted_at is null)) as visible, c.direct_key, to_char(other.last_read_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as peer_read_at,
       u.id as other_id, coalesce(cp.display_name, u.name) as other_name,
       u.image as other_image, cp.username as other_username
     from chat_conversations c

@@ -17,7 +17,7 @@ export function GET(req: NextRequest, { params }: Context) {
     if (!uuid.test(id)) return fail("Invalid conversation");
     const messages = await sql`
       select q.id, q.user_id as "userId", q.conversation_id as "conversationId",
-        q.content, q.send_at as "createdAt", q.lifetime
+        q.content, to_char(q.send_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "createdAt", q.lifetime
       from chat_scheduled q join chat_members me using (conversation_id,user_id)
       where q.user_id=${user.id} and q.conversation_id=${id} and me.deleted_at is null
       order by q.send_at, q.id`;
@@ -74,7 +74,7 @@ export function POST(req: NextRequest, { params }: Context) {
       if (sendAt !== null) {
         const [row] = await tx`
           insert into chat_scheduled(conversation_id,user_id,content,send_at,lifetime)
-          select ${id},${user.id},${content.trim()},${new Date(sendAt)},${lifetime}
+          select ${id},${user.id},${content.trim()},${new Date(sendAt).toISOString()}::timestamptz,${lifetime}
           where (select count(*) from chat_scheduled where conversation_id=${id} and user_id=${user.id})<50
           returning id`;
         if (!row) return { full: true };

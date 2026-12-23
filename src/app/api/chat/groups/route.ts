@@ -37,7 +37,7 @@ export function GET(req: NextRequest) {
  where m.conversation_id=${id} order by m.created_at,m.user_id`;
       const messages =
         await tx`select m.id,m.user_id as sender,coalesce(p.display_name,u.name) as name,m.content,m.announcement,
- m.poll_options as options, v.choice, m.created_at as "createdAt",
+ m.poll_options as options, v.choice, to_char(m.created_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "createdAt",
  (select json_agg(n) from (select (select count(*) from chat_votes b where b.message_id=m.id and b.choice=k) as n
  from generate_series(0,jsonb_array_length(m.poll_options)-1) k order by k) counts) as votes
  from chat_messages m join "user" u on u.id=m.user_id left join chat_profiles p on p.user_id=m.user_id
@@ -188,7 +188,7 @@ export function POST(req: NextRequest) {
               options.length)
         )
           return fail("Enter 2–10 different options");
-        await tx`insert into chat_messages(conversation_id,user_id,content,announcement,poll_options) values(${id},${uid},${content},${action === "announce"},${action === "poll" ? tx.json(options) : null})`;
+        await tx`insert into chat_messages(conversation_id,user_id,content,announcement,poll_options) values(${id},${uid},${content},${action === "announce"},${action === "poll" ? JSON.stringify(options) : null}::jsonb)`;
         await tx`update chat_conversations set updated_at=now() where id=${id}`;
       } else return fail("Permission denied", 403);
       return ok({ id });

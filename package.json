@@ -17,7 +17,7 @@
     "smoke": "node scripts/smoke.mjs",
     "bench:media": "tsx scripts/bench-media.ts",
     "test:media": "tsx --test scripts/stream-cache.test.ts",
-    "test:player": "tsx --test scripts/playback.test.ts",
+    "test:player": "tsx --test scripts/playback.test.ts scripts/public-music-search.test.ts",
     "test:taste": "tsx --test scripts/music-rank.test.ts",
     "index:sound": "tsx scripts/index-sound.ts",
     "cache:intros": "tsx scripts/cache-intros.ts",

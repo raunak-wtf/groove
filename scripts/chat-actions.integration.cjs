@@ -14,6 +14,8 @@ const sql = require("postgres")(
     onnotice: () => {},
   },
 );
+// Use the same timestamp and JSON serializers as the production db.$client.
+require("drizzle-orm/postgres-js").drizzle(sql);
 function load(path, imports = {}) {
   const mod = { exports: {} };
   // Load the actual route with a transaction-scoped client and a synthetic session.
@@ -290,6 +292,8 @@ sql
     assert.equal((await send(future, 60)).scheduled, true);
     const [queued] = await pending();
     assert.ok(queued.id);
+    assert.match(queued.createdAt, /T.*Z$/);
+    assert.equal(Date.parse(queued.createdAt), future);
     who = "b";
     assert.equal((await pending()).length, 0);
     assert.equal((await cancel(queued.id)).status, 409);
@@ -368,6 +372,8 @@ sql
       (await groupAction("poll", "Pick one", { options: ["A", "B"] })).id,
     );
     const poll = (await readGroup()).messages.find((x) => x.options);
+    assert.deepEqual(poll.options, ["A", "B"]);
+    assert.match(poll.createdAt, /T.*Z$/);
     assert.equal(
       (await groupAction("vote", poll.id, { choice: 2 })).status,
       400,
