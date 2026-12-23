@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { jamParticipants, jams, user } from "@/db/schema";
 import { fail, handle, ok } from "@/lib/api";
@@ -25,7 +25,7 @@ export async function GET(req: NextRequest) {
       .from(jams)
       .innerJoin(jamParticipants, eq(jamParticipants.jamId, jams.id))
       .innerJoin(user, eq(user.id, jams.hostId))
-      .where(eq(jamParticipants.userId, uid))
+      .where(and(eq(jamParticipants.userId, uid), isNull(jams.endedAt)))
       .orderBy(desc(jams.updatedAt))
       .limit(50);
 
