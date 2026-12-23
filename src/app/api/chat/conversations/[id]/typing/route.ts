@@ -1,3 +1,4 @@
+import { changed } from "@/lib/chat-live";
 import type { NextRequest } from "next/server";
 import { db } from "@/db";
 import { fail, handle, ok } from "@/lib/api";
@@ -18,6 +19,7 @@ export async function POST(
       do update set updated_at = now()
       returning conversation_id`;
     if (!rows.length) return fail("Chat unavailable", 404);
+    await changed(id, "typing", undefined, user.id);
     return ok({ typing: true });
   });
 }

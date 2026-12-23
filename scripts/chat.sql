@@ -58,3 +58,9 @@ CREATE TABLE IF NOT EXISTS chat_typing (
  updated_at timestamptz NOT NULL DEFAULT now(),
  PRIMARY KEY(conversation_id,user_id)
 );
+
+CREATE TABLE IF NOT EXISTS chat_devices (
+ session_id text PRIMARY KEY REFERENCES "session"(id) ON DELETE CASCADE,
+ token text NOT NULL UNIQUE,
+ updated_at timestamptz NOT NULL DEFAULT now()
+);

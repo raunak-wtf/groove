@@ -1,3 +1,4 @@
+import { changed } from "@/lib/chat-live";
 import type { NextRequest } from "next/server";
 import { db } from "@/db";
 import { fail, handle, ok } from "@/lib/api";
@@ -13,8 +14,9 @@ export async function DELETE(
     const rows = await db.$client`
       update chat_messages set deleted_at = now()
       where id = ${id} and user_id = ${user.id} and deleted_at is null
-      returning id`;
+      returning conversation_id`;
     if (!rows.length) return fail("Message unavailable", 404);
+    await changed(rows[0].conversation_id, "change");
     return ok({ deleted: true });
   });
 }

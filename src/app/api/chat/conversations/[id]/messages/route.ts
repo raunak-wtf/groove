@@ -1,3 +1,6 @@
+import { after } from "next/server";
+import { pushChat } from "@/lib/chat-push";
+import { changed } from "@/lib/chat-live";
 import type { NextRequest } from "next/server";
 import { db } from "@/db";
 import { fail, handle, ok } from "@/lib/api";
@@ -117,8 +120,8 @@ export async function POST(
       if (!reply) return fail("Reply unavailable", 404);
     }
 
-    const inserted = await sql.begin(async (tx) => {
-      const [row] = await tx`
+    const row = await sql.begin(async (tx) => {
+      const [inserted] = await tx`
         insert into chat_messages(
           conversation_id,user_id,content,reply_to_id,
           attachment_file_id,attachment_name,attachment_mime,attachment_size
@@ -130,19 +133,21 @@ export async function POST(
       await tx`update chat_conversations set updated_at = now() where id = ${id}`;
       await tx`update chat_members set deleted_at = null where conversation_id = ${id}`;
       await tx`delete from chat_typing where conversation_id = ${id} and user_id = ${user.id}`;
-      return row;
+      const [result] = await tx`
+        select m.id, m.conversation_id as "conversationId", m.user_id as "userId",
+          coalesce(author.display_name, u.name) as "userName", u.image as "userImage",
+          m.content, m.reply_to_id as "replyToId",
+          m.attachment_file_id as "attachmentFileId", m.attachment_name as "attachmentName",
+          m.attachment_mime as "attachmentMime", m.attachment_size as "attachmentSize",
+          m.created_at as "createdAt"
+        from chat_messages m join "user" u on u.id = m.user_id
+        left join chat_profiles author on author.user_id = m.user_id
+        where m.id = ${inserted.id}`;
+      if (!result) throw new Error("Missing message author");
+      return result;
     });
-    if (!inserted) return fail("Couldn’t send message", 500);
-
-    const [row] = await sql`
-      select m.id, m.conversation_id as "conversationId", m.user_id as "userId",
-        coalesce(author.display_name, u.name) as "userName", u.image as "userImage",
-        m.content, m.reply_to_id as "replyToId",
-        m.attachment_file_id as "attachmentFileId", m.attachment_name as "attachmentName",
-        m.attachment_mime as "attachmentMime", m.attachment_size as "attachmentSize",
-        m.created_at as "createdAt"
-      from chat_messages m join "user" u on u.id = m.user_id
-      where m.id = ${inserted.id}`;
+    await changed(id, "message", [user.id, conversation.other_id]);
+    if (process.env.GROOVE_FCM_PROJECT) after(() => pushChat(conversation.other_id));
     return ok({ message: serializeMessage(row, []) }, 201);
   });
 }

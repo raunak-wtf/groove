@@ -1,3 +1,4 @@
+import { changed } from "@/lib/chat-live";
 import type { NextRequest } from "next/server";
 import { db } from "@/db";
 import { fail, handle, ok } from "@/lib/api";
@@ -15,6 +16,7 @@ export async function POST(
       where conversation_id = ${id} and user_id = ${user.id}
       returning conversation_id`;
     if (!rows.length) return fail("Chat unavailable", 404);
+    await changed(id, "read");
     return ok({ read: true });
   });
 }

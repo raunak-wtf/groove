@@ -1,3 +1,4 @@
+import { changed } from "@/lib/chat-live";
 import type { NextRequest } from "next/server";
 import { db } from "@/db";
 import { fail, handle, ok } from "@/lib/api";
@@ -15,7 +16,7 @@ export async function POST(
     if (!emoji) return fail("Invalid reaction");
 
     const [message] = await db.$client`
-      select m.id from chat_messages m
+      select m.id, m.conversation_id from chat_messages m
       join chat_members member on member.conversation_id = m.conversation_id
       where m.id = ${id} and member.user_id = ${user.id} and m.deleted_at is null`;
     if (!message) return fail("Message unavailable", 404);
@@ -38,6 +39,7 @@ export async function POST(
     const reactions = await db.$client`
       select emoji, count(*)::int count, bool_or(user_id = ${user.id}) mine
       from chat_reactions where message_id = ${id} group by emoji order by emoji`;
+    await changed(message.conversation_id, "change");
     return ok({ removed, reactions });
   });
 }
