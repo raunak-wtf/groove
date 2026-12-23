@@ -1,5 +1,9 @@
 import { configuredOrigins } from "./origins";
-import { APIError, createAuthMiddleware } from "better-auth/api";
+import {
+  APIError,
+  createAuthMiddleware,
+  getSessionFromCtx,
+} from "better-auth/api";
 import { authOptions } from "./auth-options";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
@@ -48,7 +52,9 @@ export const auth = betterAuth({
   account: {
     accountLinking: {
       enabled: true,
+      disableImplicitLinking: false,
       requireLocalEmailVerified: true,
+      updateUserInfoOnLink: false,
       allowDifferentEmails: false,
     },
   },
@@ -73,6 +79,31 @@ export const auth = betterAuth({
     updateAge: 60 * 60 * 24, // refresh session once per day
   },
   user: {
+    async validateUserInfo({ user, source }, ctx) {
+      if (
+        source.action !== "link-account" ||
+        source.oauth?.providerId !== "google"
+      )
+        return;
+      const profile = source.oauth.profile;
+      if (!user.emailVerified || !user.email)
+        return { error: "account_not_linked" };
+      // Google can vouch for Gmail and hosted Workspace addresses. Other
+      // mailboxes need a signed-in Groove session before the first link.
+      if (
+        user.email.toLowerCase().endsWith("@gmail.com") ||
+        (typeof profile?.hd === "string" && profile.hd.length > 0)
+      )
+        return;
+      const current = await getSessionFromCtx(ctx);
+      if (
+        !current?.user.emailVerified ||
+        current.user.id !== user.id ||
+        current.user.email.toLowerCase() !== user.email.toLowerCase()
+      ) {
+        return { error: "account_not_linked" };
+      }
+    },
     deleteUser: {
       enabled: true,
       beforeDelete: async (user) => {

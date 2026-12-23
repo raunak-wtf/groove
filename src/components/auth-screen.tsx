@@ -22,6 +22,7 @@ export function AuthScreen({ signup = false }: { signup?: boolean }) {
   const { data: session } = useSession();
   const [options, setOptions] = useState({ email: false, google: false });
   const [busy, setBusy] = useState<"google" | "email" | "reset" | null>(null);
+  const [resumeGoogle, setResumeGoogle] = useState(false);
   const [challenge, setChallenge] = useState(false);
   const [code, setCode] = useState("");
   const [seconds, setSeconds] = useState(0);
@@ -39,8 +40,8 @@ export function AuthScreen({ signup = false }: { signup?: boolean }) {
   const [name, setName] = useState("");
 
   useEffect(() => {
-    if (session) router.replace(destination());
-  }, [session, router]);
+    if (session && !resumeGoogle) router.replace(destination());
+  }, [session, router, resumeGoogle]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -54,12 +55,13 @@ export function AuthScreen({ signup = false }: { signup?: boolean }) {
     const next = destination();
     if (next !== "/home") setSuffix("?next=" + encodeURIComponent(next));
     const reason = new URLSearchParams(location.search).get("error");
-    if (reason)
+    if (reason === "account_not_linked" && !signup) {
+      setResumeGoogle(true);
+    } else if (reason) {
       setError(
-        /account.not.linked/i.test(reason)
-          ? "Sign in with your password, then connect Google in Settings to keep your existing library."
-          : "Google sign-in wasn’t completed. Try again or use your password.",
+        "Google sign-in wasn’t completed. Try again or use your password.",
       );
+    }
     function restore() {
       setBusy(null);
     }
@@ -80,7 +82,7 @@ export function AuthScreen({ signup = false }: { signup?: boolean }) {
         const result = await authClient.signIn.social({
           provider: "google",
           callbackURL: destination(),
-          errorCallbackURL: (signup ? "/signup" : "/login") + suffix,
+          errorCallbackURL: "/login" + suffix,
         });
         if (result.error)
           setError("Couldn’t start Google sign-in. Try again or use email.");
@@ -123,6 +125,18 @@ export function AuthScreen({ signup = false }: { signup?: boolean }) {
             return;
           }
           setError(result.error.message || "Check your details and try again.");
+          return;
+        }
+        if (resumeGoogle) {
+          const link = await authClient
+            .linkSocial({
+              provider: "google",
+              callbackURL: destination(),
+              errorCallbackURL: "/settings?link=failed",
+              loginHint: email.trim(),
+            })
+            .catch(() => null);
+          if (!link || link.error) router.replace("/settings?link=failed");
           return;
         }
         router.replace(destination());
@@ -189,7 +203,7 @@ export function AuthScreen({ signup = false }: { signup?: boolean }) {
           </>
         ) : (
           <fieldset disabled={!!busy} className="space-y-4">
-            {options.google && (
+            {options.google && !resumeGoogle && (
               <>
                 <button
                   type="button"
@@ -291,6 +305,26 @@ export function AuthScreen({ signup = false }: { signup?: boolean }) {
             {error}
           </p>
         )}
+        {resumeGoogle && (
+          <p className="text-sm text-mist">
+            Sign in once with your matching email, password and code. Groove
+            will then connect Google to your existing library.
+          </p>
+        )}
+        {resumeGoogle && (
+          <button
+            type="button"
+            disabled={!!busy}
+            className="text-sm text-cream"
+            onClick={() => {
+              setResumeGoogle(false);
+              setNotice("");
+              history.replaceState(null, "", "/login" + suffix);
+            }}
+          >
+            Continue without linking Google
+          </button>
+        )}
         {notice && (
           <p role="status" className="text-sm">
             {notice}
@@ -305,10 +339,14 @@ export function AuthScreen({ signup = false }: { signup?: boolean }) {
             <Spinner className="h-4 w-4 border-ink/30 border-t-ink" />
           )}
           {challenge
-            ? "Verify and continue"
+            ? resumeGoogle
+              ? "Verify and connect Google"
+              : "Verify and continue"
             : signup
               ? "Create account"
-              : "Sign in"}
+              : resumeGoogle
+                ? "Sign in and connect Google"
+                : "Sign in"}
         </button>
         {challenge ? (
           <button
