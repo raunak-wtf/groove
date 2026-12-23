@@ -1,5 +1,5 @@
 import { configuredOrigins } from "./origins";
-import { APIError } from "better-auth/api";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { authOptions } from "./auth-options";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
@@ -7,25 +7,13 @@ import { bearer } from "better-auth/plugins";
 import { count } from "drizzle-orm";
 import { db, schema } from "@/db";
 
+import { notify, sendMail } from "./groove-mail";
+import { requireEmailCode } from "./email-challenge";
+
 const options = authOptions();
-function emailLink(subject: string) {
-  return async ({ user, url }: { user: { email: string }; url: string }) => {
-    const response = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        Authorization: "Bearer " + process.env.RESEND_API_KEY,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        from: process.env.EMAIL_FROM,
-        to: [user.email],
-        subject,
-        text: subject + "\n\n" + url + "\n\nIf you didn’t request this, ignore this email.",
-      }),
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!response.ok) throw new Error("Mail delivery failed");
-  };
+function emailLink(kind: "reset" | "verify") {
+  return ({ user, url }: { user: { email: string }; url: string }) =>
+    sendMail(user.email, { kind, url });
 }
 
 /**
@@ -50,11 +38,12 @@ export const auth = betterAuth({
   emailAndPassword: {
     enabled: true,
     minPasswordLength: 8,
+    onPasswordReset: ({ user }) => notify(user.email, "changed"),
     revokeSessionsOnPasswordReset: true,
-    sendResetPassword: options.email ? emailLink("Reset your Groove password") : undefined,
+    sendResetPassword: options.email ? emailLink("reset") : undefined,
   },
   emailVerification: {
-    sendVerificationEmail: options.email ? emailLink("Verify your Groove email") : undefined,
+    sendVerificationEmail: options.email ? emailLink("verify") : undefined,
   },
   account: {
     accountLinking: {
@@ -65,11 +54,18 @@ export const auth = betterAuth({
   },
   socialProviders: {
     google: options.google
-      ? { clientId: process.env.GOOGLE_CLIENT_ID!.trim(), clientSecret: process.env.GOOGLE_CLIENT_SECRET!.trim() }
+      ? {
+          clientId: process.env.GOOGLE_CLIENT_ID!.trim(),
+          clientSecret: process.env.GOOGLE_CLIENT_SECRET!.trim(),
+        }
       : undefined,
   },
   // Protect sign-in routes even on temporary public tunnels.
   rateLimit: {
+    customRules: {
+      "/sign-up/email": { window: 60, max: 8 },
+      "/sign-in/email": { window: 60, max: 10 },
+    },
     enabled: true,
   },
   session: {
@@ -101,15 +97,64 @@ export const auth = betterAuth({
     "exp://localhost:8081",
     ...configuredOrigins(),
   ],
+  hooks: {
+    after: createAuthMiddleware(async (ctx) => {
+      if (
+        ctx.path === "/change-password" &&
+        ctx.context.session &&
+        ctx.context.returned &&
+        !(ctx.context.returned instanceof APIError)
+      ) {
+        await notify(ctx.context.session.user.email, "changed");
+      }
+    }),
+  },
   databaseHooks: {
+    session: {
+      create: {
+        before: async (session, ctx) => {
+          // Better Auth has already validated the password at this point.
+          if (ctx?.path !== "/sign-in/email") return;
+          const user = await ctx.context.internalAdapter.findUserById(
+            session.userId,
+          );
+          if (!user) throw new APIError("UNAUTHORIZED");
+          await requireEmailCode(
+            user.email,
+            "login",
+            ctx.context.secret,
+            ctx.headers?.get("x-groove-otp"),
+          );
+          if (!user.emailVerified)
+            await ctx.context.internalAdapter.updateUser(user.id, {
+              emailVerified: true,
+            });
+        },
+      },
+    },
     user: {
       create: {
-        before: async (newUser) => {
+        after: async (user) => {
+          if (user.emailVerified && options.email)
+            await notify(user.email, "welcome", "welcome/" + user.id);
+        },
+        before: async (newUser, ctx) => {
+          const signup = ctx?.path === "/sign-up/email";
+          if (signup)
+            await requireEmailCode(
+              newUser.email,
+              "signup",
+              ctx.context.secret,
+              ctx.headers?.get("x-groove-otp"),
+            );
           // First ever user => Super Admin. Everyone else: normal user.
-          const [{ total }] = await db.select({ total: count() }).from(schema.user);
+          const [{ total }] = await db
+            .select({ total: count() })
+            .from(schema.user);
           return {
             data: {
               ...newUser,
+              emailVerified: signup || newUser.emailVerified,
               role: total === 0 ? "super_admin" : "user",
             },
           };
@@ -127,13 +172,23 @@ export const ADMIN_ROLES = ["admin", "super_admin"] as const;
 export const EDITOR_ROLES = ["manager", "admin", "super_admin"] as const;
 
 /** Roles that can view admin data (stats, content) — Moderator and above. */
-export const VIEWER_ROLES = ["moderator", "manager", "admin", "super_admin"] as const;
+export const VIEWER_ROLES = [
+  "moderator",
+  "manager",
+  "admin",
+  "super_admin",
+] as const;
 
 /** Roles that can view the user list — Manager and above (not Moderator). */
 export const USER_VIEWER_ROLES = ["manager", "admin", "super_admin"] as const;
 
 /** All assignable roles (Super Admin can set any of these). */
-export const ASSIGNABLE_ROLES = ["user", "moderator", "manager", "admin"] as const;
+export const ASSIGNABLE_ROLES = [
+  "user",
+  "moderator",
+  "manager",
+  "admin",
+] as const;
 
 export function isAdmin(user?: { role: string } | null): boolean {
   return !!user && (ADMIN_ROLES as readonly string[]).includes(user.role);

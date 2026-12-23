@@ -11,7 +11,7 @@ export function authOptions() {
     project(web) &&
     project(web) === project(android);
   return {
-    email: Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM),
+    email: Boolean(process.env.RESEND_API_KEY?.trim()),
     google,
     googleServerClientId: mobile ? web : null,
   };

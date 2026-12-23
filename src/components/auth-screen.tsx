@@ -22,6 +22,14 @@ export function AuthScreen({ signup = false }: { signup?: boolean }) {
   const { data: session } = useSession();
   const [options, setOptions] = useState({ email: false, google: false });
   const [busy, setBusy] = useState<"google" | "email" | "reset" | null>(null);
+  const [challenge, setChallenge] = useState(false);
+  const [code, setCode] = useState("");
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    if (!seconds) return;
+    const id = setTimeout(() => setSeconds(seconds - 1), 1000);
+    return () => clearTimeout(id);
+  }, [seconds]);
   const [visible, setVisible] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -62,7 +70,7 @@ export function AuthScreen({ signup = false }: { signup?: boolean }) {
     };
   }, []);
 
-  async function run(kind: "google" | "email" | "reset") {
+  async function run(kind: "google" | "email" | "reset", resend = false) {
     if (busy) return;
     setBusy(kind);
     setError("");
@@ -92,14 +100,28 @@ export function AuthScreen({ signup = false }: { signup?: boolean }) {
           );
       } else {
         const credentials = { email: email.trim(), password };
+        const fetchOptions =
+          challenge && !resend ? { headers: { "X-Groove-OTP": code } } : {};
         if (signup && !name.trim()) {
           setError("Enter a display name.");
           return;
         }
         const result = signup
-          ? await authClient.signUp.email({ ...credentials, name: name.trim() })
-          : await authClient.signIn.email({ ...credentials, rememberMe: true });
+          ? await authClient.signUp.email(
+              { ...credentials, name: name.trim() },
+              fetchOptions,
+            )
+          : await authClient.signIn.email(
+              { ...credentials, rememberMe: true },
+              fetchOptions,
+            );
         if (result.error) {
+          if (result.error.code === "OTP_REQUIRED") {
+            setChallenge(true);
+            setSeconds(60);
+            setCode("");
+            return;
+          }
           setError(result.error.message || "Check your details and try again.");
           return;
         }
@@ -128,93 +150,138 @@ export function AuthScreen({ signup = false }: { signup?: boolean }) {
         }}
       >
         <h1 className="text-2xl font-bold">
-          {signup ? "Create your account" : "Welcome back"}
+          {challenge
+            ? "Check your email"
+            : signup
+              ? "Create your account"
+              : "Welcome back"}
         </h1>
-        {options.google && (
+        {challenge ? (
           <>
+            <p className="text-sm text-mist break-words">
+              Enter the six-digit code sent to <strong>{email.trim()}</strong>.
+              It expires in 5 minutes.
+            </p>
+            <label className="block text-sm font-semibold">
+              Email code
+              <input
+                className="field mt-2 text-center text-2xl tracking-[0.3em]"
+                autoFocus
+                autoComplete="one-time-code"
+                inputMode="numeric"
+                pattern="[0-9]{6}"
+                required
+                value={code}
+                disabled={!!busy}
+                onChange={(e) =>
+                  setCode(e.target.value.replace(/[^0-9]/g, "").slice(0, 6))
+                }
+              />
+            </label>
             <button
               type="button"
-              disabled={!!busy}
-              onClick={() => void run("google")}
-              className="flex w-full items-center justify-center gap-2 rounded-full bg-white py-3 font-bold text-ink disabled:opacity-60"
+              className="text-sm text-cream disabled:text-mist"
+              disabled={!!busy || seconds > 0}
+              onClick={() => void run("email", true)}
             >
-              {busy === "google" && (
-                <Spinner className="h-4 w-4 border-ink/30 border-t-ink" />
-              )}
-              Continue with Google
+              {seconds ? `Resend in ${seconds}s` : "Resend code"}
             </button>
-            <div className="flex items-center gap-3 text-xs text-mist">
-              <span className="h-px flex-1 bg-softwhite/15" />
-              or use your email
-              <span className="h-px flex-1 bg-softwhite/15" />
-            </div>
           </>
-        )}
-        {signup && (
-          <label className="block text-sm font-semibold text-mist">
-            Display name
-            <input
-              required
-              name="name"
-              autoComplete="name"
-              maxLength={80}
-              className="field mt-2"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Your name"
-            />
-          </label>
-        )}
-        <label className="block text-sm font-semibold text-mist">
-          Email
-          <input
-            type="email"
-            name="email"
-            required
-            autoComplete="email"
-            className="field mt-2"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="you@example.com"
-          />
-        </label>
-        <div>
-          <label className="text-sm font-semibold text-mist" htmlFor="password">
-            Password
-          </label>
-          <div className="relative mt-2">
-            <input
-              id="password"
-              name="password"
-              type={visible ? "text" : "password"}
-              required
-              minLength={8}
-              maxLength={128}
-              autoComplete={signup ? "new-password" : "current-password"}
-              className="field" style={{paddingRight:"3rem"}}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder={signup ? "At least 8 characters" : "Your password"}
-            />
-            <button
-              type="button"
-              className="absolute inset-y-0 right-0 px-4 text-mist"
-              aria-label={visible ? "Hide password" : "Show password"}
-              onClick={() => setVisible(!visible)}
-            >
-              {visible ? <EyeOff size={18} /> : <Eye size={18} />}
-            </button>
-          </div>
-        </div>
-        {!signup && options.email && (
-          <button
-            type="button"
-            disabled={!!busy}
-            onClick={() => void run("reset")}
-            className="text-sm font-semibold text-cream"
-          >
-            {busy === "reset" ? "Requesting link…" : "Forgot password?"}
-          </button>
+        ) : (
+          <fieldset disabled={!!busy} className="space-y-4">
+            {options.google && (
+              <>
+                <button
+                  type="button"
+                  disabled={!!busy}
+                  onClick={() => void run("google")}
+                  className="flex w-full items-center justify-center gap-2 rounded-full bg-white py-3 font-bold text-ink disabled:opacity-60"
+                >
+                  {busy === "google" && (
+                    <Spinner className="h-4 w-4 border-ink/30 border-t-ink" />
+                  )}
+                  Continue with Google
+                </button>
+                <div className="flex items-center gap-3 text-xs text-mist">
+                  <span className="h-px flex-1 bg-softwhite/15" />
+                  or use your email
+                  <span className="h-px flex-1 bg-softwhite/15" />
+                </div>
+              </>
+            )}
+            {signup && (
+              <label className="block text-sm font-semibold text-mist">
+                Display name
+                <input
+                  required
+                  name="name"
+                  autoComplete="name"
+                  maxLength={80}
+                  className="field mt-2"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Your name"
+                />
+              </label>
+            )}
+            <label className="block text-sm font-semibold text-mist">
+              Email
+              <input
+                type="email"
+                name="email"
+                required
+                autoComplete="email"
+                className="field mt-2"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
+              />
+            </label>
+            <div>
+              <label
+                className="text-sm font-semibold text-mist"
+                htmlFor="password"
+              >
+                Password
+              </label>
+              <div className="relative mt-2">
+                <input
+                  id="password"
+                  name="password"
+                  type={visible ? "text" : "password"}
+                  required
+                  minLength={8}
+                  maxLength={128}
+                  autoComplete={signup ? "new-password" : "current-password"}
+                  className="field"
+                  style={{ paddingRight: "3rem" }}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder={
+                    signup ? "At least 8 characters" : "Your password"
+                  }
+                />
+                <button
+                  type="button"
+                  className="absolute inset-y-0 right-0 px-4 text-mist"
+                  aria-label={visible ? "Hide password" : "Show password"}
+                  onClick={() => setVisible(!visible)}
+                >
+                  {visible ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
+              </div>
+            </div>
+            {!signup && options.email && (
+              <button
+                type="button"
+                disabled={!!busy}
+                onClick={() => void run("reset")}
+                className="text-sm font-semibold text-cream"
+              >
+                {busy === "reset" ? "Requesting link…" : "Forgot password?"}
+              </button>
+            )}
+          </fieldset>
         )}
         {error && (
           <p
@@ -237,17 +304,37 @@ export function AuthScreen({ signup = false }: { signup?: boolean }) {
           {busy === "email" && (
             <Spinner className="h-4 w-4 border-ink/30 border-t-ink" />
           )}
-          {signup ? "Create account" : "Sign in"}
+          {challenge
+            ? "Verify and continue"
+            : signup
+              ? "Create account"
+              : "Sign in"}
         </button>
-        <p className="text-center text-sm text-mist">
-          {signup ? "Already have an account?" : "New to Groove?"}{" "}
-          <Link
-            className="font-semibold text-cream"
-            href={(signup ? "/login" : "/signup") + suffix}
+        {challenge ? (
+          <button
+            type="button"
+            className="w-full text-sm text-mist"
+            disabled={!!busy}
+            onClick={() => {
+              setChallenge(false);
+              setCode("");
+              setError("");
+              setVisible(false);
+            }}
           >
-            {signup ? "Sign in" : "Create an account"}
-          </Link>
-        </p>
+            Back to email
+          </button>
+        ) : (
+          <p className="text-center text-sm text-mist">
+            {signup ? "Already have an account?" : "New to Groove?"}{" "}
+            <Link
+              className="font-semibold text-cream"
+              href={(signup ? "/login" : "/signup") + suffix}
+            >
+              {signup ? "Sign in" : "Create an account"}
+            </Link>
+          </p>
+        )}
       </form>
       <LegalLinks notice />
     </main>
