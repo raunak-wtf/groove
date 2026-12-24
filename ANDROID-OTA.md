@@ -30,3 +30,7 @@ Build 50 lacks this component and requests the manifest without a build paramete
 ## Games on build 52
 
 Build 52 (v0.40.0) adds the games drawer. Include `games` in `ui.quickCreate` to show the shortcut. Build 51 still receives `config/android-ota-51.json` and build 50 receives its original snapshot. The Games entry in chat is independent of the quick-create menu.
+
+## Playback shortcut on build 53
+
+Build 53 (v0.40.1) also shows Quick Create in the Now Playing, Lyrics and Queue headers while online. Revision 4 supports builds 52 and 53 with the same four actions. The player header requires the native update.
