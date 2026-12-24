@@ -1,3 +1,5 @@
+import uiUpdate from "../../../../../config/android-ota.json";
+
 // Served release manifest for the in-app updater. The APK binary lives in the
 // GitHub release (see src/app/api/app/latest/apk/route.ts for the redirect),
 // so the web deploy never carries a 34 MB file. Bump all five fields together
@@ -12,5 +14,5 @@ const LATEST = {
 };
 
 export async function GET() {
-  return Response.json(LATEST, { headers: { "Cache-Control": "no-store" } });
+  return Response.json({ ...LATEST, uiUpdate }, { headers: { "Cache-Control": "no-store" } });
 }

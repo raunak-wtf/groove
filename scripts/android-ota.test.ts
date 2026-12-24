@@ -1,0 +1,25 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createPublicKey, verify } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { GET } from "../src/app/api/app/latest/route";
+import layout from "../config/android-ui.json";
+
+test("web updater keeps APK metadata and serves the exact signed UI settings", async () => {
+  const response = await GET();
+  assert.match(response.headers.get("cache-control") ?? "", /no-store/);
+  const { apk, versionCode, sha256, sizeBytes, uiUpdate } = await response.json();
+  assert.equal(apk, "/api/app/latest/apk");
+  assert.ok(versionCode > 0 && sizeBytes > 0);
+  assert.match(sha256, /^[a-f0-9]{64}$/);
+  const key = createPublicKey({
+    key: Buffer.from(readFileSync("config/android-ota.pub", "utf8"), "base64"),
+    type: "spki", format: "der",
+  });
+  const data = Buffer.from(uiUpdate.payload, "base64");
+  const signature = Buffer.from(uiUpdate.signature, "base64");
+  assert.ok(verify("sha256", data, key, signature));
+  assert.deepEqual(JSON.parse(data.toString()), layout);
+  data[0] ^= 1;
+  assert.equal(verify("sha256", data, key, signature), false);
+});

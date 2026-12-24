@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "revision": 1,
+  "minBuild": 50,
+  "maxBuild": 50,
+  "rollout": 100,
+  "ui": {
+    "dock": ["home", "search", "chat", "library", "settings"],
+    "dockWidth": 288,
+    "dockHeight": 48,
+    "iconSize": 23,
+    "indicatorHeight": 36,
+    "slideMs": 190,
+    "accent": "groove",
+    "miniCover": 46,
+    "miniGap": 6,
+    "previousFrom": 338,
+    "spotlight": true,
+    "carouselMs": 6500,
+    "quickPicks": 16,
+    "shelves": ["daily", "repeat", "discover", "radar", "mood", "radio", "trending", "new"],
+    "searchDelayMs": 250,
+    "externalDelayMs": 450
+  }
+}
