@@ -74,7 +74,7 @@ export function onboardingState(createdAt: Date, profile: TasteProfile, country:
   };
 }
 
-export async function computeProfile(userId: string): Promise<TasteProfile> {
+export async function computeProfile(userId: string, invalidateCached = true): Promise<TasteProfile> {
   const now = Date.now();
 
   const [likeRows, playRows, followRows] = await Promise.all([
@@ -176,7 +176,7 @@ export async function computeProfile(userId: string): Promise<TasteProfile> {
       set: { profile, computedAt: new Date() },
     });
   // the fresher profile invalidates the combined user+profile memory cache
-  await invalidate(`userprofile:${userId}`);
+  if (invalidateCached) await invalidate(`userprofile:${userId}`);
 
   return profile;
 }
@@ -215,7 +215,7 @@ export async function getUserWithProfile(
     const fresh =
       row?.profile && row.computedAt && Date.now() - row.computedAt.getTime() < FRESH_MS
         ? ({ ...(row.profile as TasteProfile), playCounts: (row.profile as TasteProfile).playCounts ?? {} } as TasteProfile)
-        : await computeProfile(userId);
+        : await computeProfile(userId, false);
 
     return {
       createdAt: row?.createdAt ?? new Date(),
@@ -237,6 +237,7 @@ export function featuresFor(candidates:SongDTO[]):Promise<Features>{
     ids.length?db.select({id:songs.id,text:sql<string>`left(${songs.lyrics},6000)`}).from(songs).where(inArray(songs.id,ids)):[],
   ]).then(([sound,rows])=>({sound,words:new Map(rows.map(r=>[r.id,lyricTerms(r.text??"")]))}));
   featureCache={key,until:Date.now()+60000,value};
+  void value.catch(() => { if (featureCache?.value === value) featureCache = undefined; });
   return value;
 }
 
@@ -251,7 +252,7 @@ export async function recommendSongs(userId:string,limit:number,excludeIds:strin
 }
 
 /** Top genres + artists for UI chips (from a precomputed profile — no recompute). */
-export async function tasteSummaryFromProfile(profile: TasteProfile) {
+export async function tasteSummaryFromProfile(profile: TasteProfile, known = new Map<string, string>()) {
   const topGenres = Object.entries(profile.genres)
     .sort((a, b) => b[1] - a[1])
     .slice(0, 5)
@@ -260,12 +261,14 @@ export async function tasteSummaryFromProfile(profile: TasteProfile) {
     .sort((a, b) => b[1] - a[1])
     .slice(0, 5)
     .map(([id]) => id);
-  const topArtists = artistIds.length
+  const missing = artistIds.filter((id) => !known.has(id));
+  const topArtists = missing.length
     ? await db
         .select({ id: artists.id, name: artists.name })
         .from(artists)
-        .where(inArray(artists.id, artistIds))
+        .where(inArray(artists.id, missing))
     : [];
+  for (const id of artistIds) if (known.has(id)) topArtists.push({ id, name: known.get(id)! });
   const order = new Map(artistIds.map((id, i) => [id, i]));
   return {
     genres: topGenres,

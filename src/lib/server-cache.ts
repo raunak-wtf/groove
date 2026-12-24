@@ -1,5 +1,5 @@
 /**
- * Two-tier TTL cache for hot, shared (non-user-specific) API data.
+ * Two-tier TTL cache for hot, explicitly keyed API data.
  *
  *   L1 — in-process Map, ~3s. Absorbs request bursts with zero latency.
  *   L2 — Upstash Redis, full TTL. Shared across ALL server instances and
@@ -48,38 +48,50 @@ export async function cached<T>(key: string, ttlMs: number, make: () => Promise<
   const hit = store.get(key);
   if (hit && hit.expires > Date.now()) return hit.value as T;
 
-  const l1Expiry = Date.now() + Math.min(ttlMs, L1_TTL_MS);
+  if (hit) store.delete(key);
+  const existing = pending.get(key);
+  if (existing) return existing as Promise<T>;
 
-  // ── L2: Redis ──
-  const r = redisClient();
-  if (r) {
-    try {
-      const raw = await r.get(rkey(key));
-      if (raw !== null) {
-        const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
-        const value = reviveDates(parsed) as T;
-        store.set(key, { value, expires: l1Expiry });
-        return value;
-      }
-    } catch {
-      /* Redis hiccup → fall through to make() */
+  // Install the promise before starting I/O. An invalidation detaches old
+  // readers so a delayed result cannot refill the cache after a mutation.
+  const task: Promise<T> = Promise.resolve().then(async () => {
+    const r = redisClient();
+    const remember = (value: T) => {
+      if (pending.get(key) !== task) return;
+      if (store.size >= 512) store.delete(store.keys().next().value!);
+      const localTtl = !r && key.startsWith("songs:") ? 30_000 : L1_TTL_MS;
+      store.set(key, { value, expires: Date.now() + Math.min(ttlMs, localTtl) });
+    };
+    if (r) {
+      try {
+        const raw = await r.get(rkey(key));
+        if (raw !== null) {
+          const value = reviveDates(typeof raw === "string" ? JSON.parse(raw) : raw) as T;
+          remember(value);
+          return value;
+        }
+      } catch { /* fall back to the origin */ }
     }
-  }
-
-  const value = await make();
-  store.set(key, { value, expires: l1Expiry });
-  if (r) {
-    try {
-      await r.set(rkey(key), JSON.stringify(value), { px: ttlMs });
-    } catch {
-      /* cache write is best-effort */
+    const value = await make();
+    remember(value);
+    if (r && pending.get(key) === task) {
+      try {
+        await r.set(rkey(key), JSON.stringify(value), { px: ttlMs });
+      } catch { /* best effort */ }
     }
-  }
-  return value;
+    return value;
+  }).finally(() => {
+    if (pending.get(key) === task) pending.delete(key);
+  });
+  pending.set(key, task);
+  return task;
 }
+
+const pending = new Map<string, Promise<unknown>>();
 
 /** Drop every cache entry (both tiers) whose key starts with `prefix`. */
 export async function invalidate(prefix: string): Promise<void> {
+  for (const key of pending.keys()) if (key.startsWith(prefix)) pending.delete(key);
   for (const k of store.keys()) {
     if (k.startsWith(prefix)) store.delete(k);
   }
@@ -95,6 +107,7 @@ export async function invalidate(prefix: string): Promise<void> {
 
 /** Clear everything (tests / admin full refresh). */
 export async function invalidateAll(): Promise<void> {
+  pending.clear();
   store.clear();
   const r = redisClient();
   if (!r) return;

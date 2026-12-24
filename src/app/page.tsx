@@ -1,32 +1,20 @@
 "use client";
 
+import { LegalLinks } from "@/components/legal-links";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { AudioLines, Heart, Music4, Radio, Users2 } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
-import { Spinner } from "@/components/skeletons";
 
 /** Landing — redirects signed-in users to /home. */
 export default function LandingPage() {
   const { data: session, isPending } = useSession();
   const router = useRouter();
-  const [checked, setChecked] = useState(false);
 
   useEffect(() => {
-    if (!isPending) {
-      setChecked(true);
-      if (session) router.replace("/home");
-    }
+    if (!isPending && session) router.replace("/home");
   }, [isPending, session, router]);
-
-  if (!checked) {
-    return (
-      <main className="flex min-h-screen items-center justify-center">
-        <Spinner className="h-8 w-8" />
-      </main>
-    );
-  }
 
   return (
     <main className="mx-auto flex min-h-screen max-w-5xl flex-col items-center justify-center gap-10 px-6 text-center">
@@ -60,7 +48,7 @@ export default function LandingPage() {
         ))}
       </div>
 
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center justify-center gap-4">
         <Link
           href="/signup"
           className="rounded-full bg-cream px-8 py-3 font-bold text-ink transition-transform hover:scale-105"
@@ -75,7 +63,12 @@ export default function LandingPage() {
         </Link>
       </div>
 
-      <p className="text-xs text-midgrey">First account created becomes the Super Admin.</p>
+      <footer>
+        <a href="/api/app/latest/apk" className="font-semibold text-cream underline underline-offset-4">
+          Download Groove for Android
+        </a>
+        <LegalLinks />
+      </footer>
     </main>
   );
 }

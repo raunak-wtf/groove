@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, exists, gte, ilike, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, gte, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   artists,
@@ -67,13 +67,17 @@ export async function listSongsShared(opts: {
   const { sort = "popular", limit = 20, artistId } = opts;
   const key = `songs:${sort}:${limit}:${artistId ?? "-"}`;
   return cached(key, 30_000, async () => {
-    const { rows } = await listSongs({ sort, limit, artistId, currentUserId: null });
+    const { rows } = await loadSongs({ sort, limit, artistId, currentUserId: null }, false);
     return rows.map((r) => ({ ...r, liked: false }));
   });
 }
 
 /** Build SongDTO rows with primary artist + featured artists + liked flag. */
-export async function listSongs(opts: ListSongsOpts): Promise<{ rows: SongDTO[]; total: number }> {
+export function listSongs(opts: ListSongsOpts) {
+  return loadSongs(opts, true);
+}
+
+async function loadSongs(opts: ListSongsOpts, countTotal: boolean): Promise<{ rows: SongDTO[]; total: number }> {
   const { limit = 20, offset = 0, sort = "new", artistId, ids, currentUserId } = opts;
 
   const conditions = [];
@@ -126,13 +130,13 @@ export async function listSongs(opts: ListSongsOpts): Promise<{ rows: SongDTO[];
       .orderBy(order)
       .limit(limit)
       .offset(offset),
-    db
+    !countTotal || (ids && ids.length <= limit && !offset) ? [] : db
       .select({ total: sql<number>`count(*)::int` })
       .from(songs)
       .where(where),
   ]);
 
-  const total = totalRow[0]?.total ?? 0;
+  const total = totalRow[0]?.total ?? baseRows.length;
   if (baseRows.length === 0) return { rows: [], total };
 
   // featured artists for the returned songs
@@ -149,6 +153,12 @@ export async function listSongs(opts: ListSongsOpts): Promise<{ rows: SongDTO[];
     .innerJoin(artists, eq(artists.id, songArtists.artistId))
     .where(inArray(songArtists.songId, songIds));
 
+  const credits = new Map<string, typeof feats>();
+  for (const feat of feats) {
+    const list = credits.get(feat.songId);
+    if (list) list.push(feat);
+    else credits.set(feat.songId, [feat]);
+  }
   const rows: SongDTO[] = baseRows.map((r) => ({
     id: r.id,
     title: r.title,
@@ -168,8 +178,8 @@ export async function listSongs(opts: ListSongsOpts): Promise<{ rows: SongDTO[];
     },
     artists: [
       { id: r.artistId, name: r.artistName, role: "primary" as const },
-      ...feats
-        .filter((f) => f.songId === r.id && f.artistId !== r.artistId)
+      ...(credits.get(r.id) ?? [])
+        .filter((f) => f.artistId !== r.artistId)
         .map((f) => ({ id: f.artistId, name: f.name, avatarFileId: f.avatarFileId, role: "featured" as const })),
     ],
     liked: Boolean(r.liked),
@@ -191,6 +201,7 @@ interface ListArtistsOpts {
   limit?: number;
   offset?: number;
   ids?: string[];
+  viewerId?: string | null;
   followedBy?: string | null;
   withCounts?: boolean;
 }
@@ -234,7 +245,8 @@ export async function listArtists(opts: ListArtistsOpts = {}): Promise<{ rows: A
 
   let rows;
   let totalRow;
-  if (withCounts && followedBy) {
+  const viewer = followedBy ?? opts.viewerId;
+  if (withCounts && viewer) {
     [rows, totalRow] = await Promise.all([
       db
         .select({
@@ -245,7 +257,7 @@ export async function listArtists(opts: ListArtistsOpts = {}): Promise<{ rows: A
           country: artists.country,
           avatarFileId: artists.avatarFileId,
           followers: sql<number>`(select count(*)::int from ${follows} f where f.artist_id = ${artists.id})`,
-          isFollowing: sql<boolean>`exists(select 1 from ${follows} f2 where f2.artist_id = ${artists.id} and f2.user_id = ${followedBy})`,
+          isFollowing: sql<boolean>`exists(select 1 from ${follows} f2 where f2.artist_id = ${artists.id} and f2.user_id = ${viewer})`,
         })
         .from(artists)
         .where(where)
@@ -308,49 +320,14 @@ export async function discoverArtistsByRegion(
     country: artists.country,
     avatarFileId: artists.avatarFileId,
     followers: sql<number>`(select count(*)::int from ${follows} f where f.artist_id = ${artists.id})`,
+    isFollowing: currentUserId
+      ? sql<boolean>`exists(select 1 from ${follows} f where f.artist_id = ${artists.id} and f.user_id = ${currentUserId})`
+      : sql<boolean>`false`,
   };
-
-  const regional = country
-    ? await db.select(shape).from(artists).where(eq(artists.country, country)).orderBy(sql`random()`).limit(want)
-    : [];
-
-  let globalRows: typeof regional = [];
-  if (regional.length < want) {
-    const excludeIds = regional.map((r) => r.id);
-    globalRows = await db
-      .select(shape)
-      .from(artists)
-      .where(
-        excludeIds.length
-          ? and(isNull(artists.country), notInArray(artists.id, excludeIds))
-          : isNull(artists.country),
-      )
-      .orderBy(sql`random()`)
-      .limit(want - regional.length);
-  }
-
-  const combined = [...regional, ...globalRows];
-
-  // is the current user following any of these?
-  let followedSet = new Set<string>();
-  if (currentUserId && combined.length) {
-    const rows2 = await db
-      .select({ artistId: follows.artistId })
-      .from(follows)
-      .where(and(eq(follows.userId, currentUserId), inArray(follows.artistId, combined.map((c) => c.id))));
-    followedSet = new Set(rows2.map((r) => r.artistId));
-  }
-
-  return combined.map((r) => ({
-    id: r.id,
-    name: r.name,
-    bio: r.bio,
-    genre: r.genre,
-    country: r.country,
-    avatarFileId: r.avatarFileId,
-    followers: Number(r.followers ?? 0),
-    isFollowing: followedSet.has(r.id),
-  }));
+  return db.select(shape).from(artists)
+    .where(country ? or(eq(artists.country, country), isNull(artists.country)) : isNull(artists.country))
+    .orderBy(sql`${artists.country} is null`, sql`random()`)
+    .limit(want);
 }
 
 export async function getArtistById(id: string, currentUserId?: string | null): Promise<ArtistDTO | null> {
@@ -396,18 +373,22 @@ export async function getArtistById(id: string, currentUserId?: string | null): 
 /** One query: which of these song ids has the user liked? (bulk flag stamping) */
 export async function likedSongIds(userId: string, songIds: string[]): Promise<Set<string>> {
   if (songIds.length === 0) return new Set();
-  const rows = await db
-    .select({ songId: likes.songId })
-    .from(likes)
-    .where(and(eq(likes.userId, userId), inArray(likes.songId, songIds)));
-  return new Set(rows.map((r) => r.songId));
+  const client = db.$client;
+  const rows = await client<{ song_id: string }[]>`
+    select song_id from likes where user_id = ${userId} and song_id = any(${client.array(songIds)}::uuid[])
+  `;
+  return new Set(rows.map((r) => r.song_id));
 }
 
 /** Recent plays with full song + artist data — one roundtrip. */
 export async function recentPlaysRaw(userId: string, limit = 10): Promise<SongDTO[]> {
+  const recent = db.select({
+    songId: plays.songId,
+    lastPlayed: sql<string>`max(${plays.playedAt})`.as("last_played"),
+  }).from(plays).where(eq(plays.userId, userId)).groupBy(plays.songId)
+    .orderBy(desc(sql`max(${plays.playedAt})`), plays.songId).limit(limit).as("recent");
   const rows = await db
     .select({
-      lastPlayed: sql<string>`max(${plays.playedAt})`,
       id: songs.id,
       title: songs.title,
       description: songs.description,
@@ -418,23 +399,15 @@ export async function recentPlaysRaw(userId: string, limit = 10): Promise<SongDT
       plays: songs.plays,
       hasLyrics: sql<boolean>`${songs.lyrics} is not null and ${songs.lyrics} <> ''`,
       createdAt: songs.createdAt,
-      artistId: artists.id,
-      artistName: artists.name,
+      artistId: sql<string>`coalesce(${artists.id}, '00000000-0000-0000-0000-000000000000'::uuid)`,
+      artistName: sql<string>`coalesce(${artists.name}, 'Unknown Artist')`,
       artistAvatar: artists.avatarFileId,
       artistCountry: artists.country,
     })
-    .from(plays)
-    .innerJoin(songs, eq(songs.id, plays.songId))
-    .innerJoin(artists, eq(artists.id, songs.primaryArtistId))
-    .where(eq(plays.userId, userId))
-    .groupBy(
-      songs.id, songs.title, songs.description, songs.audioFileId, songs.coverFileId,
-      songs.durationSec, songs.genre, songs.plays, songs.createdAt,
-      songs.lyrics,
-      artists.id, artists.name, artists.avatarFileId, artists.country,
-    )
-    .orderBy(desc(sql`max(${plays.playedAt})`))
-    .limit(limit);
+    .from(recent)
+    .innerJoin(songs, eq(songs.id, recent.songId))
+    .leftJoin(artists, eq(artists.id, songs.primaryArtistId))
+    .orderBy(desc(recent.lastPlayed), songs.id);
   return rows.map((r) => ({
     id: r.id,
     title: r.title,
@@ -634,13 +607,14 @@ export async function searchAll(q: string, currentUserId?: string | null) {
       ilike(songs.description, like),
       ilike(songs.lyrics,like),
       ilike(songs.genre, like),
-      // ANY credited artist — primary or featured
-      exists(
-        db
-          .select({ x: sql`1` })
+      // An upload may only reference its primary artist on the song itself.
+      inArray(songs.primaryArtistId, db.select({ id: artists.id }).from(artists).where(ilike(artists.name, like))),
+      inArray(
+        songs.id,
+        db.select({ id: songArtists.songId })
           .from(songArtists)
           .innerJoin(artists, eq(artists.id, songArtists.artistId))
-          .where(and(eq(songArtists.songId, songs.id), ilike(artists.name, like))),
+          .where(ilike(artists.name, like)),
       ),
     );
   };
@@ -703,7 +677,7 @@ export async function searchAll(q: string, currentUserId?: string | null) {
   const [songRes, artistRes] = await Promise.all([
     // hydrate in relevance order (songRows is already ranked)
     listSongsByIds(songRows.map((s) => s.id), currentUserId),
-    listArtists({ ids: artistRows.map((a) => a.id), limit: 10, followedBy: currentUserId ?? undefined }),
+    listArtists({ ids: artistRows.map((a) => a.id), limit: 10, viewerId: currentUserId ?? undefined }),
   ]);
   return { songs: songRes, artists: artistRes.rows };
 }

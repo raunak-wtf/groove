@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
     const url = new URL(req.url);
     const limit = clampInt(url.searchParams.get("limit"), 1, 200, 20);
     const offset = clampInt(url.searchParams.get("offset"), 0, 100_000, 0);
-    const q = url.searchParams.get("q");
+    const q = url.searchParams.get("q")?.trim().slice(0, 160);
     const sortParam = url.searchParams.get("sort");
     const sort = sortParam === "new" || sortParam === "title" ? sortParam : "popular";
 
@@ -22,7 +22,7 @@ export async function GET(req: NextRequest) {
       if (q) {
         const { searchAll } = await import("@/lib/queries");
         const result = await searchAll(q, null);
-        return result.songs.slice(0, limit).map((s) => ({
+        return result.songs.slice(offset, offset + limit).map((s) => ({
           id: s.id,
           title: s.title,
           artist: s.artists.map((a) => a.name).join(", "),

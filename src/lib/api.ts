@@ -15,7 +15,8 @@ export async function handle(fn: () => Promise<Response>): Promise<Response> {
     return await fn();
   } catch (err) {
     if (err instanceof ApiError) return fail(err.message, err.status);
-    console.error("[api]", err);
+    // Database exceptions can include SQL parameters and private user data.
+    console.error("[api]", process.env.NODE_ENV === "production" ? (err instanceof Error ? err.name : "Unknown error") : err);
     return fail("The request could not be completed. Please retry.", 500);
   }
 }

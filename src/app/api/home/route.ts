@@ -30,18 +30,13 @@ export async function GET(req: NextRequest) {
     const uid = session.user.id;
     const headerCountry = countryFromRequest(req);
 
-    // shared, cached lists — zero DB roundtrips when warm
-    const [trendingCore, newCore, candidates] = await Promise.all([
-      listSongsShared({ sort: "popular", limit: 10 }),
+    const [newCore, candidates, { createdAt, country, profile }, recentPlays, followingArtists, feedback] = await Promise.all([
       listSongsShared({ sort: "new", limit: 10 }),
       listSongsShared({ sort: "popular", limit: 400 }),
-    ]);
-
-    // parallel batch 1: user+profile (cached), recent plays, following artists
-    const [{ createdAt, country, profile }, recentPlays, followingArtists] = await Promise.all([
       getUserWithProfile(uid),
       recentPlaysRaw(uid, 10),
       followingArtistsRaw(uid, 10),
+      signals(uid),
     ]);
 
     // capture country once — one conditional write, only if still unknown
@@ -57,24 +52,25 @@ export async function GET(req: NextRequest) {
     // parallel batch 2: bulk likes for ALL payload songs + featured artists
     const allIds = [
       ...new Set([
-        ...trendingCore.map((s) => s.id),
         ...newCore.map((s) => s.id),
         ...recentPlays.map((s) => s.id),
         ...candidates.map((s) => s.id),
       ]),
     ];
-    const [likedSet, feats, features, taste, feedback] = await Promise.all([
+    const credits = new Map(candidates.map((song) => [song.id, song.artists]));
+    const artistNames = new Map(candidates.map((song) => [song.primaryArtist.id, song.primaryArtist.name]));
+    const [likedSet, feats, features, taste, discoverArtists] = await Promise.all([
       likedSongIds(uid, allIds),
-      featuredForSongs(recentPlays.map((s) => s.id)),
+      featuredForSongs(recentPlays.filter((s) => !credits.has(s.id)).map((s) => s.id)),
       featuresFor(candidates),
-      tasteSummaryFromProfile(profile),
-      signals(uid),
+      tasteSummaryFromProfile(profile, artistNames),
+      ob.active ? discoverArtistsByRegion(country ?? headerCountry, uid, 10) : [],
     ]);
 
     const stamp = (s: SongDTO): SongDTO => ({
       ...s,
       liked: likedSet.has(s.id),
-      artists: [
+      artists: credits.get(s.id) ?? [
         s.artists[0],
         ...(feats
           .get(s.id)
@@ -84,7 +80,8 @@ export async function GET(req: NextRequest) {
     });
 
     const library = candidates.map((s) => ({ ...s, liked: likedSet.has(s.id) }));
-    const recent = recentPlays.slice(0, 3);
+    const stampedRecent = recentPlays.map(stamp);
+    const recent = stampedRecent.slice(0, 3);
     const forYou = rankMusic(
       library,
       { ...profile, feedback },
@@ -139,14 +136,14 @@ export async function GET(req: NextRequest) {
       radar,
       radio,
       discover,
-      trending: trendingCore.map(stamp),
-      newReleases: newCore.map(stamp),
-      recentPlays: recentPlays.map(stamp),
+      trending: library.slice(0, 10),
+      newReleases: newCore.map((s) => ({ ...s, liked: likedSet.has(s.id) })),
+      recentPlays: stampedRecent,
       followingArtists,
       forYou,
       taste,
       onboarding: ob,
-      discoverArtists: ob.active ? await discoverArtistsByRegion(country ?? headerCountry, uid, 10) : [],
+      discoverArtists,
     });
   });
 }

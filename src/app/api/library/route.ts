@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { blendMembers, blends, jamParticipants, jams, likes, user } from "@/db/schema";
 import { handle, ok } from "@/lib/api";
 import { requireUser } from "@/lib/session";
-import { listArtists, listSongs } from "@/lib/queries";
+import { listArtists, listSongsByIds } from "@/lib/queries";
 
 /** Library: liked songs, following artists, my blends, my jams. */
 export async function GET(req: NextRequest) {
@@ -41,7 +41,7 @@ export async function GET(req: NextRequest) {
 
     const blendIds = memberBlendIds.map((m) => m.blendId);
     const [likedSongs, followingArtists, myBlends] = await Promise.all([
-      listSongs({ ids: likedIds.map((l) => l.songId), limit: 100, currentUserId: uid }),
+      listSongsByIds(likedIds.map((l) => l.songId), uid),
       listArtists({ followedBy: uid, limit: 50 }),
       blendIds.length
         ? db
@@ -61,7 +61,7 @@ export async function GET(req: NextRequest) {
     ]);
 
     return ok({
-      likedSongs: likedSongs.rows,
+      likedSongs,
       followingArtists: followingArtists.rows,
       blends: myBlends.map((b) => ({ ...b, createdAt: b.createdAt.toISOString() })),
       jams: myJams.map((j) => ({ ...j, updatedAt: j.updatedAt.toISOString() })),

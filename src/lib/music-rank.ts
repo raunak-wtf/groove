@@ -34,7 +34,9 @@ export function similarity(a: SongDTO, b: SongDTO, f: Features) {
     right = f.words.get(b.id);
   if (left?.size && right?.size) {
     let shared = 0;
-    for (const word of left) if (right.has(word)) shared++;
+    const smaller = left.size <= right.size ? left : right;
+    const larger = smaller === left ? right : left;
+    for (const word of smaller) if (larger.has(word)) shared++;
     score += Math.min(2.5, (8 * shared) / Math.sqrt(left.size * right.size));
   }
   if (a.primaryArtist.id === b.primaryArtist.id) score += 1.35;
@@ -72,8 +74,13 @@ export function rankMusic(
         2.5 * (profile.artists[artist] ?? 0) +
         2 * (profile.genres[song.genre] ?? 0) +
         Math.max(0, ...song.artists.map((a) => profile.artists[a.id] ?? 0));
-      const related = (refs: SongDTO[]) =>
-        Math.max(0, ...refs.filter((t) => t.id !== song.id).map((t) => similarity(song, t, features)));
+      const related = (refs: SongDTO[]) => {
+        let best = 0;
+        for (const ref of refs) {
+          if (ref.id !== song.id) best = Math.max(best, similarity(song, ref, features));
+        }
+        return best;
+      };
       const score =
         (profile.feedback?.[song.id]?.bonus ?? 0) +
         Math.max(0.4, ob.ramp) * personal +

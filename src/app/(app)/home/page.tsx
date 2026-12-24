@@ -51,17 +51,26 @@ export default function HomePage() {
   }, []);
   useEffect(() => {
     const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      controller.abort();
+      setError("Loading took too long. Please try again.");
+    }, 15000);
     api<HomeData>("/api/home?hour=" + new Date().getHours(), { signal: controller.signal })
       .then((data) => {
         if (!controller.signal.aborted) {
+          if (!data?.trending) throw new Error("Couldn’t load songs.");
           setData(data);
           setError(null);
         }
       })
-      .catch((e) => {
-        if (!controller.signal.aborted) setError((e as Error).message);
-      });
-    return () => controller.abort();
+      .catch(() => {
+        if (!controller.signal.aborted) setError("Check your connection and try again.");
+      })
+      .finally(() => window.clearTimeout(timer));
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
   }, [refreshKey, revision]);
 
   const name = session?.user?.name?.split(" ")[0] ?? "there";
@@ -69,12 +78,19 @@ export default function HomePage() {
   const greeting =
     hour < 5 ? "Up late" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
 
-  if (error) {
+  const retry = (
+    <button className="rounded-full bg-cream px-5 py-2 font-bold text-ink"
+      onClick={() => { setError(null); setRevision((n) => n + 1); }}>
+      Try again
+    </button>
+  );
+  if (error && !data) {
     return (
       <EmptyState
         icon={<Music4 className="h-10 w-10" />}
         title="Could not load your feed"
         subtitle={error}
+        action={retry}
       />
     );
   }
@@ -84,6 +100,9 @@ export default function HomePage() {
       <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
         {greeting}, <span className="text-cream">{name}</span>
       </h1>
+      {error && <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-panel p-4">
+        <span>Couldn’t refresh. You can still play these songs.</span>{retry}
+      </div>}
       <nav aria-label="Feed" className="flex flex-wrap gap-2">
         {(["Home", "Discover", "Recently played"] as const).map((label) => (
           <button

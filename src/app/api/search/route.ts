@@ -7,7 +7,7 @@ import { searchAll } from "@/lib/queries";
 export async function GET(req: NextRequest) {
   return handle(async () => {
     const session = await requireUser(req);
-    const q = (new URL(req.url).searchParams.get("q") ?? "").trim();
+    const q = (new URL(req.url).searchParams.get("q") ?? "").trim().slice(0, 160);
     if (!q) return ok({ songs: [], artists: [] });
     const result = await searchAll(q, session.user.id);
     return ok(result);
