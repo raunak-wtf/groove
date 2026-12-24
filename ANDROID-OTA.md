@@ -26,3 +26,7 @@ The P-256 signing key lives at `~/.config/groove-ota/signing.pem` on the signing
 Build 51 (v0.39.1) adds the floating create menu. Its built-in order is Blend, Jam, Playlist. Set `ui.quickCreate` to an ordered subset of `["blend", "jam", "playlist"]` or use `[]` to hide it. It appears on the five main tabs while online. Opening an item still requires confirmation before creation.
 
 Build 50 lacks this component and requests the manifest without a build parameter. Keep its signed snapshot in `config/android-ota-50.json`. Build 51 requests `/api/app/latest?build=51` and verifies the current signed payload. Both receive the same APK metadata.
+
+## Games on build 52
+
+Build 52 (v0.40.0) adds the games drawer. Include `games` in `ui.quickCreate` to show the shortcut. Build 51 still receives `config/android-ota-51.json` and build 50 receives its original snapshot. The Games entry in chat is independent of the quick-create menu.

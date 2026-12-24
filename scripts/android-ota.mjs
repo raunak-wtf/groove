@@ -26,12 +26,12 @@ const fields = { dockWidth:[260,400], dockHeight:[48,64], iconSize:[20,28], indi
 assert.deepEqual(Object.keys(config).sort(), ["maxBuild","minBuild","revision","rollout","schema","ui"]);
 assert.equal(config.schema,1);
 range(config.revision,1,2147483647);
-range(config.minBuild,51,2147483647);
+range(config.minBuild,52,2147483647);
 range(config.maxBuild,config.minBuild,2147483647);
 range(config.rollout,0,100);
 assert(ui && typeof ui === "object");
 assert(Array.isArray(ui.quickCreate) && new Set(ui.quickCreate).size === ui.quickCreate.length);
-assert(ui.quickCreate.every(id => ["blend","jam","playlist"].includes(id)));
+assert(ui.quickCreate.every(id => ["blend","jam","playlist","games"].includes(id)));
 assert.deepEqual([...ui.dock].sort(), ["chat","home","library","search","settings"]);
 assert(Array.isArray(ui.shelves) && new Set(ui.shelves).size === ui.shelves.length && ui.shelves.includes("trending"));
 assert(ui.shelves.every(k => ["daily","repeat","discover","radar","mood","radio","trending","new"].includes(k)));

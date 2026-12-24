@@ -6,7 +6,7 @@ import { GET } from "../src/app/api/app/latest/route";
 import layout from "../config/android-ui.json";
 
 test("web updater keeps APK metadata and serves the exact signed UI settings", async () => {
-  const response = await GET(new Request("https://example.org/api/app/latest?build=51"));
+  const response = await GET(new Request("https://example.org/api/app/latest?build=52"));
   assert.match(response.headers.get("cache-control") ?? "", /no-store/);
   const { apk, versionCode, sha256, sizeBytes, uiUpdate } = await response.json();
   assert.equal(apk, "/api/app/latest/apk");
@@ -30,4 +30,12 @@ test("existing Android installs still get their compatible signed layout", async
   const old = JSON.parse(Buffer.from(uiUpdate.payload, "base64").toString());
   assert.equal(old.maxBuild, 50);
   assert.equal(old.ui.quickCreate, undefined);
+});
+
+test("quick create for build 51 excludes the native games action", async () => {
+  const response = await GET(new Request("https://example.org/api/app/latest?build=51"));
+  const { uiUpdate } = await response.json();
+  const payload = JSON.parse(Buffer.from(uiUpdate.payload, "base64").toString());
+  assert.equal(payload.maxBuild, 51);
+  assert.deepEqual(payload.ui.quickCreate, ["blend","jam","playlist"]);
 });
