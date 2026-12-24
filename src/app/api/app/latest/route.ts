@@ -1,3 +1,4 @@
+import legacyUi from "../../../../../config/android-ota-50.json";
 import uiUpdate from "../../../../../config/android-ota.json";
 
 // Served release manifest for the in-app updater. The APK binary lives in the
@@ -13,6 +14,8 @@ const LATEST = {
   sizeBytes: 24532225,
 };
 
-export async function GET() {
-  return Response.json({ ...LATEST, uiUpdate }, { headers: { "Cache-Control": "no-store" } });
+export async function GET(request: Request) {
+  // v0.39.0 has a strict decoder and never sends a build number.
+  const build = Number(new URL(request.url).searchParams.get("build"));
+  return Response.json({ ...LATEST, uiUpdate: build >= 51 ? uiUpdate : legacyUi }, { headers: { "Cache-Control": "no-store" } });
 }

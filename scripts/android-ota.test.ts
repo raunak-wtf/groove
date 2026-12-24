@@ -6,7 +6,7 @@ import { GET } from "../src/app/api/app/latest/route";
 import layout from "../config/android-ui.json";
 
 test("web updater keeps APK metadata and serves the exact signed UI settings", async () => {
-  const response = await GET();
+  const response = await GET(new Request("https://example.org/api/app/latest?build=51"));
   assert.match(response.headers.get("cache-control") ?? "", /no-store/);
   const { apk, versionCode, sha256, sizeBytes, uiUpdate } = await response.json();
   assert.equal(apk, "/api/app/latest/apk");
@@ -22,4 +22,12 @@ test("web updater keeps APK metadata and serves the exact signed UI settings", a
   assert.deepEqual(JSON.parse(data.toString()), layout);
   data[0] ^= 1;
   assert.equal(verify("sha256", data, key, signature), false);
+});
+
+test("existing Android installs still get their compatible signed layout", async () => {
+  const response = await GET(new Request("https://example.org/api/app/latest"));
+  const { uiUpdate } = await response.json();
+  const old = JSON.parse(Buffer.from(uiUpdate.payload, "base64").toString());
+  assert.equal(old.maxBuild, 50);
+  assert.equal(old.ui.quickCreate, undefined);
 });

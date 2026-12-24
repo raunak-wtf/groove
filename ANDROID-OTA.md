@@ -20,3 +20,9 @@ Android 0.39.0 (build 50) includes the verifier and the supported components. Ol
 ## Signing
 
 The P-256 signing key lives at `~/.config/groove-ota/signing.pem` on the signing machine. Keep an encrypted backup with restricted access. Never include it in Git, the APK, or Coolify. The web service only serves signed data. The Android app pins the public key in UiUpdates.kt. A lost or compromised signing key requires a new APK with a replacement pin. The init command is for initial provisioning only. Existing signed configurations can be served without the private key.
+
+## Quick Create on build 51
+
+Build 51 (v0.39.1) adds the floating create menu. Its built-in order is Blend, Jam, Playlist. Set `ui.quickCreate` to an ordered subset of `["blend", "jam", "playlist"]` or use `[]` to hide it. It appears on the five main tabs while online. Opening an item still requires confirmation before creation.
+
+Build 50 lacks this component and requests the manifest without a build parameter. Keep its signed snapshot in `config/android-ota-50.json`. Build 51 requests `/api/app/latest?build=51` and verifies the current signed payload. Both receive the same APK metadata.

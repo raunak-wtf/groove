@@ -1,10 +1,11 @@
 {
   "schema": 1,
-  "revision": 1,
-  "minBuild": 50,
-  "maxBuild": 50,
+  "revision": 2,
+  "minBuild": 51,
+  "maxBuild": 51,
   "rollout": 100,
   "ui": {
+    "quickCreate": ["blend", "jam", "playlist"],
     "dock": ["home", "search", "chat", "library", "settings"],
     "dockWidth": 288,
     "dockHeight": 48,
