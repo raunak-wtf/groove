@@ -34,3 +34,7 @@ Build 52 (v0.40.0) adds the games drawer. Include `games` in `ui.quickCreate` to
 ## Playback shortcut on build 53
 
 Build 53 (v0.40.1) also shows Quick Create in the Now Playing, Lyrics and Queue headers while online. Revision 4 supports builds 52 and 53 with the same four actions. The player header requires the native update.
+
+## Games on build 57
+
+Revision 5 supports builds 52 through 57. Chrome Custom Tabs and the refreshed embedded games require the v0.40.5 APK. The signed layout keeps the same four Quick Create actions.

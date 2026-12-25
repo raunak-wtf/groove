@@ -8,11 +8,11 @@ import uiUpdate from "../../../../../config/android-ota.json";
 // on each release: tag the release v<versionName>, upload the APK there, then
 // update both this manifest and the redirect target.
 const LATEST = {
-  versionCode: 53,
-  versionName: "0.40.1",
+  versionCode: 57,
+  versionName: "0.40.5",
   apk: "/api/app/latest/apk",
-  sha256: "d2b344b89c7cc96becf5e1a6e3d12c325339c71bd19528c6ba66916a8b44577c",
-  sizeBytes: 24696166,
+  sha256: "61af918fc4fc1564ec8564b93d6743f22dbf86239eddfa46c202a8274605a5cc",
+  sizeBytes: 25448110,
 };
 
 export async function GET(request: Request) {

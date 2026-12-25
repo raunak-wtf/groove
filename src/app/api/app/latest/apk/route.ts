@@ -2,7 +2,7 @@
 // Clients resolve the manifest's relative apk path against the web origin,
 // and this route forwards them to the release asset. OkHttp follows both
 // redirects (this one and GitHub's signed CDN redirect) transparently.
-const RELEASE_ASSET = "https://github.com/raunak-wtf/groove/releases/download/v0.40.1/Groove-0.40.1.apk";
+const RELEASE_ASSET = "https://github.com/raunak-wtf/groove/releases/download/v0.40.5/Groove-0.40.5.apk";
 
 export async function GET() {
   return new Response(null, {
