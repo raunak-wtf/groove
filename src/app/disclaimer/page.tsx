@@ -6,7 +6,7 @@ export default function Disclaimer() {
       sections={[
         [
           "Independent service",
-          "Groove is operated by Cognixai.in. Google, YouTube, Spotify, Dropin and other providers own their respective brands. References to their products do not imply endorsement, partnership or sponsorship.",
+          "Google, YouTube, Spotify, Dropin and other providers own their respective brands. References to their products do not imply endorsement, partnership or sponsorship.",
         ],
         [
           "Rights and sources",

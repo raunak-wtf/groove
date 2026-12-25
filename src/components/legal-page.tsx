@@ -14,7 +14,7 @@ export function LegalPage({
         Groove
       </Link>
       <h1 className="mt-10 text-4xl font-bold">{title}</h1>
-      <p className="mt-3">Groove by Cognixai.in · 23 December 2026</p>
+      <p className="mt-3">Groove · 23 December 2026</p>
       {sections.map(([heading, body]) => (
         <section key={heading} className="mt-8">
           <h2 className="mb-2 text-xl font-bold text-cream">{heading}</h2>
@@ -44,7 +44,7 @@ export function LegalPage({
       </p>
       <h2 className="mb-2 mt-8 text-xl font-bold text-cream">Contact</h2>
       <p className="leading-7">
-        Cognixai.in operates Groove. Raunak Singh is the owner and developer.
+        Raunak Singh is the owner and developer of Groove.
         Contact us through{" "}
         <a className="underline" href="https://raunak.co">
           raunak.co

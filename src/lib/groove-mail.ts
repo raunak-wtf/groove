@@ -64,7 +64,7 @@ export function renderMail(mail: Mail) {
     intro,
     code || label + "\n" + link,
     note,
-    "Groove by Cognixai.in · groove.raunak.wtf",
+    "Groove · groove.raunak.wtf",
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -84,7 +84,7 @@ ${
     : `<a href="${escapeHtml(link)}" style="display:inline-block;border-radius:36px;background:#f6ff8d;color:#241c60;text-decoration:none;font-weight:bold;padding:16px 26px">${label} &rarr;</a>`
 }
 ${note ? `<p style="font-size:14px;line-height:1.6;color:#d4cff9;margin:24px 0 0">${note}</p>` : ""}
-</td></tr></table><p style="font-size:12px;color:#bbb5ed">Groove by Cognixai.in &nbsp;·&nbsp; <a style="color:#d4cff9" href="${site}">groove.raunak.wtf</a></p>
+</td></tr></table><p style="font-size:12px;color:#bbb5ed">Groove &nbsp;·&nbsp; <a style="color:#d4cff9" href="${site}">groove.raunak.wtf</a></p>
 </td></tr></table></body></html>`;
   return { subject, text, html };
 }
