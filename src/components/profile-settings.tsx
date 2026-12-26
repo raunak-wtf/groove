@@ -185,7 +185,7 @@ export function ProfileSettings() {
                   }
                 />
                 <span className="text-sm text-mist" aria-live="polite">
-                  {check || "5–32 letters, numbers or underscores"}
+                  {check || "4–32 letters, numbers or underscores"}
                 </span>
               </label>
             </div>

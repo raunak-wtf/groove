@@ -56,7 +56,7 @@ export function POST(req: NextRequest) {
     const username = normalizeChatUsername(body.username);
     if (!username && !(multipart && body.username === "")) {
       return fail(
-        "Use 5–32 letters, numbers or underscores, starting with a letter.",
+        "Use 4–32 letters, numbers or underscores, starting with a letter.",
       );
     }
     const displayName = parseChatDisplayName(

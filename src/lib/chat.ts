@@ -142,11 +142,17 @@ export function serializeMessage(
   };
 }
 
-const USERNAME = /^[a-z][a-z0-9_]{3,30}[a-z0-9]$/;
+const USERNAME = /^[a-z][a-z0-9_]{2,30}[a-z0-9]$/;
 const RESERVED_USERNAMES = new Set([
   "admin", "administrator", "groove", "help", "official", "root",
   "staff", "support", "system",
 ]);
+
+/** Partial handles and display names are searchable before they form a valid handle. */
+export function chatSearchTerm(value: string): string {
+  const term = value.trim().replace(/^@+/, "").trim().toLowerCase();
+  return term.length <= 80 && /[\p{L}\p{N}_]/u.test(term) ? term : "";
+}
 
 export function normalizeChatUsername(value: unknown): string | null {
   if (typeof value !== "string") return null;

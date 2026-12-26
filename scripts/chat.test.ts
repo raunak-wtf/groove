@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   chatUploadAllowed,
   normalizeChatUsername,
+  chatSearchTerm,
   parseAttachment,
   parseChatDisplayName,
   parseMessageBody,
@@ -40,7 +41,10 @@ test("accepts only compact emoji reactions", () => {
 test("validates and reserves Telegram-style chat usernames", () => {
   assert.equal(normalizeChatUsername(" @Raunak_Singh "), "raunak_singh");
   assert.equal(normalizeChatUsername("user123"), "user123");
-  assert.equal(normalizeChatUsername("abcd"), null);
+  assert.equal(normalizeChatUsername("@Tanu"), "tanu");
+  assert.equal(normalizeChatUsername("abc"), null);
+  assert.equal(normalizeChatUsername("help"), null);
+  assert.equal(normalizeChatUsername("root"), null);
   assert.equal(normalizeChatUsername("a".repeat(33)), null);
   assert.equal(normalizeChatUsername("_private"), null);
   assert.equal(normalizeChatUsername("private_"), null);
@@ -80,4 +84,14 @@ test("chat accepts encrypted files and voice notes within upload limits", () => 
   assert.ok(chatUploadAllowed({ name: "private.gchat", type: "application/octet-stream", size: 65536 }));
   assert.ok(chatUploadAllowed({ name: "voice.m4a", type: "audio/mp4", size: 1024 }));
   assert.equal(chatUploadAllowed({ name: "private.gchat", type: "application/octet-stream", size: 52428801 }), false);
+});
+
+test("contact lookup accepts partial handles with or without @ and keeps display names", () => {
+  for (const query of ["@tanu", "tanu", " @ Tanu ", "TANU"]) {
+    assert.equal(chatSearchTerm(query), "tanu");
+  }
+  assert.equal(chatSearchTerm("@ta"), "ta");
+  assert.equal(chatSearchTerm("  Alice B  "), "alice b");
+  assert.equal(chatSearchTerm("@"), "");
+  assert.equal(chatSearchTerm("%"), "");
 });
