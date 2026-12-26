@@ -193,7 +193,7 @@ export function ProfileSettings() {
               Your name and photo appear across Groove.{" "}
               {original && handle !== original
                 ? "Your old username will become available to others."
-                : "A username lets anyone find you and send you a message."}
+                : "Groove assigns a username automatically. You can change it here. Anyone can find your profile and message you."}
             </p>
             <button
               className="chip"

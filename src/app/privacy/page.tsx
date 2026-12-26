@@ -6,7 +6,7 @@ export default function Privacy() {
       sections={[
         [
           "Accounts and devices",
-          "We process email, password hashes, names, usernames, profile images, account roles, session identifiers, IP addresses, browser or device information and approximate country or locale to sign you in, protect accounts and deliver the service. Other users can find your chat username and see your chat profile.",
+          "We process email, password hashes, names, usernames, profile images, account roles, session identifiers, IP addresses, browser or device information and approximate country or locale to sign you in, protect accounts and deliver the service. Groove creates a searchable chat profile and assigns a username automatically. Other users can find your display name, username and photo and send you messages. You can edit your profile in Settings.",
         ],
         [
           "Listening and discovery",

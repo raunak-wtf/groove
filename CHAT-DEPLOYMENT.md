@@ -45,3 +45,7 @@ Run `npm run db:chat` and `npm run db:mobile` before deploying this server and d
 Use three accounts to test Chat → Groups & invitations. Create a private group, invite a username and verify that the recipient can decline or join. Confirm that an invitation alone does not reveal messages. Members can see the most recent 100 messages, including history from before joining. They can mention others, create polls and change a vote. Administrators can invite, announce and remove ordinary members. Owners can also change roles or transfer ownership. The last owner can delete the group when alone. Check that a removed member immediately loses API access.
 
 Group text is stored on the server. This version uses live refresh while viewing groups and polling on disconnect. Direct message encryption, attachments, notifications and timed delivery do not extend to group posts.
+
+## Automatic usernames
+
+Run `npm run db:handles` after `npm run db:chat`. This installs the signup trigger and creates missing chat profiles without replacing existing usernames. Accounts become discoverable by display name and generated username. Listeners can change the handle in their profile. Run `npm run test:handles` to exercise the migration in an isolated schema that rolls back.
