@@ -12,7 +12,7 @@ Send a GET to `/api/cdn/files/{audioFileId}` on the Groove origin. Dropin creden
 
 ## Server behavior
 
-The server uses Node fetch connection pooling. The in-process cache holds up to 128 MiB of media payloads, with a 32 MiB per-object limit and 512 entries. Active responses, runtime overhead and network buffers require additional memory. A restart clears memory. A separate optional disk cache keeps intros across restarts. Replicas have independent caches. Larger recordings stream directly. The cache admits at most 12 simultaneous fills before falling back to direct requests.
+The server uses Node fetch connection pooling. The in-process cache holds up to 128 MiB of media payloads, with a 32 MiB per-object limit and 512 entries. Active responses, runtime overhead and network buffers require additional memory. A restart clears memory. After a successful full audio fill, the server asynchronously saves the first 512 KiB of eligible recordings under `data/intros-v1`. The writer queues up to four starts and maintains a working set of 256 files per process. Use a writable persistent volume for this directory to keep starts across container replacements. Use a separate directory per replica. Read-only deployments continue streaming without disk writes. Replicas have independent caches. Larger recordings stream directly. The cache admits at most 12 simultaneous fills before falling back to direct requests.
 
 Inspect the X-Groove-Cache response header for `miss`, `prefix`, `shared`, or `hit`. Direct passthrough may omit it. A `prefix` response serves the cached intro immediately while requesting the remaining bytes from storage. A slow continuation can still cause buffering. A fully cold request depends on Dropin.
 

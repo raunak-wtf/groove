@@ -1,4 +1,4 @@
-import { prefixBytes as PREFIX, readIntro, removeIntro } from "./intro-cache";
+import { cacheAudioStart, prefixBytes as PREFIX, readIntro, removeIntro } from "./intro-cache";
 import { readStoredFile } from "./storage";
 
 // Per-process cache for immutable media. A short prefix can outlive the full
@@ -102,6 +102,7 @@ function fill(key: string, entry: Entry, offset: number, upstream: Promise<Respo
       reserved -= data.length;
       if (!failure) {
         remember(key, entry);
+        if (!offset && data.length === total) void cacheAudioStart(key, entry.type, data);
         if (data.length > PREFIX) remember(key + ":head", { ...entry, data: data.slice(0, PREFIX) });
       }
       pending.delete(key);

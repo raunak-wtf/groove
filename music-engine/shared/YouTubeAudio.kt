@@ -183,6 +183,7 @@ internal class AudioInput(
     private var response: Response? = null
     private var closed = false
     private var retries = 0
+    private var lastFailureAt = start
 
     private fun nextRange() {
         response?.close()
@@ -229,6 +230,9 @@ internal class AudioInput(
                 response?.close()
                 response = null
                 until = cursor
+                // Recover again after sustained progress, but bound consecutive stalls.
+                if (cursor - lastFailureAt >= 256 * 1024L) retries = 0
+                lastFailureAt = cursor
                 if (e is YouTubeUnavailable || closed || retries++ >= 2) throw e
             }
         }

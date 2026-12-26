@@ -55,6 +55,10 @@ export async function saveIntro(id: string, r: Response) {
   }
   const data = new Uint8Array(await r.arrayBuffer());
   if (data.length !== prefixBytes) return false;
+  return writeIntro(id, type, total, data);
+}
+
+async function writeIntro(id: string, type: string, total: number, data: Uint8Array) {
   const temp = file(id) + "." + randomUUID() + ".tmp";
   try {
     await writeFile(
@@ -67,4 +71,38 @@ export async function saveIntro(id: string, r: Response) {
   } finally {
     await unlink(temp).catch(() => {});
   }
+}
+
+// Save only complete, validated audio starts. Disk IO never blocks a listener.
+// Serialize eviction and bound queued copies even when storage is slow.
+let writes = Promise.resolve();
+let pendingWrites = 0;
+let known: Set<string> | undefined;
+export function cacheAudioStart(id: string, contentType: string, data: Uint8Array) {
+  const type = contentType.split(";")[0].trim();
+  const total = data.length;
+  if (pendingWrites >= 4 || !safe.test(id) || !/^audio\/[a-z0-9.+_-]{1,80}$/i.test(type)
+      || total <= prefixBytes || total > 32 * 1024 * 1024) return;
+  const start = data.slice(0, prefixBytes);
+  pendingWrites++;
+  writes = writes.then(async () => {
+    if (!known) {
+      await mkdir(dir, { recursive: true, mode: 0o700 });
+      known = new Set((await readdir(dir)).filter(name => name.endsWith(".intro"))
+        .map(name => name.slice(0, -6)).filter(name => safe.test(name)));
+    }
+    known.delete(id);
+    while (known.size >= 256) {
+      const oldest = known.values().next().value!;
+      try {
+        await unlink(file(oldest));
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+      known.delete(oldest);
+    }
+    await writeIntro(id, type, total, start);
+    known.add(id);
+  }).catch(() => { known = undefined; }).finally(() => { pendingWrites--; });
+  return writes;
 }

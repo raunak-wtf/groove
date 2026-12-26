@@ -1,6 +1,21 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { streamFile } from "../src/lib/stream-cache";
+import { after, before, test } from "node:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const original = process.cwd();
+let scratch: string;
+let streamFile: typeof import("../src/lib/stream-cache").streamFile;
+before(async () => {
+  scratch = await mkdtemp(join(tmpdir(), "groove-stream-"));
+  process.chdir(scratch);
+  ({ streamFile } = await import("../src/lib/stream-cache"));
+});
+after(async () => {
+  process.chdir(original);
+  if (scratch) await rm(scratch, { recursive: true, force: true });
+});
 
 const read = (id: string, range: string | null) => streamFile(id, range, new AbortController().signal);
 
@@ -130,4 +145,25 @@ test("native resume survives a proxy stripping Range and refuses a full-file res
   assert.equal((await readAt("23543901")).status, 502);
   assert.equal((await readAt("-1")).status, 416);
   assert.equal(source.mock.callCount(), 3);
+});
+
+test("completed audio persists a restart prefix without extra storage requests", async (t) => {
+  const { prefixBytes, removeIntro, readIntro, cacheAudioStart } = await import("../src/lib/intro-cache");
+  const id = crypto.randomUUID();
+  t.after(() => removeIntro(id));
+  const bytes = Buffer.alloc(prefixBytes + 256, 42);
+  const upstream = t.mock.method(globalThis, "fetch", async () => new Response(bytes, {
+    headers: { "content-type": "audio/mpeg", "content-length": String(bytes.length) }
+  }));
+  assert.deepEqual(Buffer.from(await (await read(id, null)).arrayBuffer()), bytes);
+  let intro = await readIntro(id);
+  for (let attempt = 0; !intro && attempt < 100; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 10));
+    intro = await readIntro(id);
+  }
+  assert.equal(intro?.total, bytes.length);
+  assert.deepEqual(Buffer.from(intro!.data), bytes.subarray(0, prefixBytes));
+  assert.equal(upstream.mock.callCount(), 1);
+  assert.equal(cacheAudioStart(id, "image/jpeg", bytes), undefined);
+  assert.equal(cacheAudioStart("../invalid", "audio/mpeg", bytes), undefined);
 });
