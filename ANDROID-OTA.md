@@ -38,3 +38,7 @@ Build 53 (v0.40.1) also shows Quick Create in the Now Playing, Lyrics and Queue 
 ## Games on build 57
 
 Revision 5 supports builds 52 through 57. Chrome Custom Tabs and the refreshed embedded games require the v0.40.5 APK. The signed layout keeps the same four Quick Create actions.
+
+## Profile and Taste Maker on build 59
+
+Revision 6 keeps the current layout for builds 52 through 59. The profile editor and Taste Maker require the v0.42.0 APK and updated backend. Run `npm run db:taste` before deploying.
