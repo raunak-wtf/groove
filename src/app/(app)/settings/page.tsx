@@ -1,4 +1,5 @@
 "use client";
+import { ProfileSettings } from "@/components/profile-settings";
 import { LegalLinks } from "@/components/legal-links";
 import { useState, useEffect } from "react";
 import { api } from "@/lib/client";
@@ -74,6 +75,7 @@ export default function Settings() {
     <div className="mx-auto max-w-4xl space-y-6">
       <LegalLinks />
       <h1 className="title">Settings</h1>
+      {data?.user && <ProfileSettings key={data.user.id} />}
       <SoundControls />
       <section className="surface space-y-4">
         <h2 className="text-xl font-bold">Scrobbling</h2>
@@ -305,24 +307,6 @@ export default function Settings() {
       <section className="surface space-y-4">
         <h2 className="text-xl font-bold">Account</h2>
         <p>{data?.user.email}</p>
-        <form
-          className="flex gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const name = String(new FormData(e.currentTarget).get("name")).trim();
-            if (name) void act(() => authClient.updateUser({ name }), "Profile updated");
-          }}
-        >
-          <input
-            className="field"
-            name="name"
-            required
-            maxLength={80}
-            defaultValue={data?.user.name}
-            aria-label="Display name"
-          />
-          <button className="chip">Save</button>
-        </form>
         {account?.google && (
           <div className="space-y-2">
             <p className="font-bold">Google sign-in</p>
