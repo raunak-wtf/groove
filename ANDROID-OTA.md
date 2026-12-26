@@ -46,3 +46,7 @@ Revision 6 keeps the current layout for builds 52 through 59. The profile editor
 ## Chat usernames on build 60
 
 Revision 7 extends the current layout to build 60. Four-character username editing requires v0.42.1 and the updated backend. Automatic usernames work on older clients once the database migration is applied.
+
+## Playback stability on build 61
+
+Revision 8 keeps the existing layout for builds 52 through 61. The playback priority and recovery changes require the v0.42.2 APK.
