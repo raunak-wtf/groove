@@ -1063,10 +1063,25 @@ export function PlayerProvider({ children, userId }: { children: ReactNode; user
         startupMsRef.current = Math.round(performance.now() - startupRef.current.at);
         startupRef.current = null;
       }
-      if (id && !id.startsWith("yt:") && id !== lastCountedRef.current) {
-        lastCountedRef.current = id;
-        fetch(`/api/songs/${id}/play`, { method: "POST" }).catch(() => {});
+      if (!id || id === lastCountedRef.current) return;
+      if (id.startsWith("yt:")) {
+        // Only count actual audio playback, never a preload or a failed start.
+        if (current?.id !== id) return;
+        const track = {
+          id,
+          title: current.title.trim().slice(0, 300),
+          artist: current.primaryArtist.name.slice(0, 300),
+          duration: Math.min(86400, Math.max(0, Math.round(current.durationSec || 0))),
+        };
+        void fetch("/api/mobile", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ action: "play", track }),
+        }).catch(() => {});
+      } else {
+        void fetch(`/api/songs/${id}/play`, { method: "POST" }).catch(() => {});
       }
+      lastCountedRef.current = id;
     };
     const waiting = () => {
       if (a !== audioRef.current) return;

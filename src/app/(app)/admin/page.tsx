@@ -21,6 +21,9 @@ import { Spinner, EmptyState } from "@/components/skeletons";
 import { RoleBadge } from "@/components/role-badge";
 import { formatCount } from "@/lib/utils";
 
+type PlayCounts = { today: number; month: number; total: number };
+type RankedTrack = { id: string; title: string; plays: number; artistName: string };
+
 interface Stats {
   totals: {
     users: number;
@@ -32,7 +35,8 @@ interface Stats {
     activeJams: number;
   };
   recentUsers: { id: string; name: string; email: string; role: string; createdAt: string }[];
-  topSongs: { id: string; title: string; plays: number; artistName: string }[];
+  topSongs: RankedTrack[];
+  playback: { catalog: PlayCounts; youtube: PlayCounts; topYoutube: RankedTrack[] };
 }
 
 type HealthReport = Record<string, unknown>;
@@ -41,6 +45,8 @@ export default function AdminDashboard() {
   const { toast } = useToast();
   const [stats, setStats] = useState<Stats | null>(null);
   const [health, setHealth] = useState<HealthReport | null>(null);
+  const [youtube, setYoutube] = useState(false);
+  const ranking = youtube ? stats?.playback.topYoutube : stats?.topSongs;
   const [checking, setChecking] = useState(false);
 
   useEffect(() => {
@@ -64,7 +70,7 @@ export default function AdminDashboard() {
     { label: "Users", value: stats?.totals.users, icon: Users2, href: "/admin/users" },
     { label: "Artists", value: stats?.totals.artists, icon: Users2, href: "/admin/artists" },
     { label: "Songs", value: stats?.totals.songs, icon: Music4, href: "/admin/songs" },
-    { label: "Plays", value: stats?.totals.plays, icon: PlayCircle },
+    { label: "Total plays", value: stats?.totals.plays, icon: PlayCircle },
     { label: "Likes", value: stats?.totals.likes, icon: Heart },
     { label: "Active Jams", value: stats?.totals.activeJams, icon: AudioLines },
     { label: "Blends", value: stats?.totals.blends, icon: Activity },
@@ -98,6 +104,49 @@ export default function AdminDashboard() {
           );
         })}
       </div>
+
+      {stats && (
+        <section className="space-y-3 rounded-3xl border border-ink/40 bg-panel p-4 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-lg font-bold">
+              <AudioLines className="h-5 w-5 text-cream" /> Plays by source
+            </h2>
+            <span className="text-xs text-midgrey">India time (IST)</span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-right text-sm tabular-nums">
+              <thead className="text-xs text-midgrey">
+                <tr>
+                  <th scope="col" className="pb-2 text-left">Source</th>
+                  {["Today", "This month", "All time"].map(label => (
+                    <th key={label} scope="col" className="whitespace-nowrap pb-2 pl-3">{label}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {(["catalog", "youtube", "both"] as const).map(source => (
+                  <tr key={source} className={source === "both" ? "border-t border-softwhite/15 font-bold text-cream" : ""}>
+                    <th scope="row" className="py-2 text-left">
+                      {{ catalog: "Groove", youtube: "YouTube", both: "Total" }[source]}
+                    </th>
+                    {(["today", "month", "total"] as const).map(period => (
+                      <td key={period} className="py-2 pl-3">
+                        {(source === "both"
+                          ? stats.playback.catalog[period] + stats.playback.youtube[period]
+                          : stats.playback[source][period]).toLocaleString("en-IN")}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="text-xs text-midgrey">
+            Groove includes Dropin and local catalogue tracks. Before tracking began, only the last known
+            YouTube play per listener and track was saved.
+          </p>
+        </section>
+      )}
 
       {/* storage health */}
       <section className="space-y-3 rounded-3xl border border-ink/40 bg-panel p-6">
@@ -183,15 +232,27 @@ export default function AdminDashboard() {
           <h2 className="flex items-center gap-2 text-lg font-bold">
             <PlayCircle className="h-5 w-5 text-cream" /> Most played
           </h2>
-          {!stats ? (
+          <div className="flex gap-2" role="group" aria-label="Most played source">
+            {["Groove", "YouTube"].map(source => {
+              const selected = youtube === (source === "YouTube");
+              return (
+                <button key={source} type="button" aria-pressed={selected}
+                  onClick={() => setYoutube(source === "YouTube")}
+                  className={`rounded-full px-4 py-2 text-sm font-bold ${selected ? "bg-cream text-ink" : "bg-softwhite/5 text-mist"}`}>
+                  {source}
+                </button>
+              );
+            })}
+          </div>
+          {!ranking ? (
             <div className="flex justify-center py-6">
               <Spinner />
             </div>
-          ) : stats.topSongs.length === 0 ? (
-            <EmptyState title="No plays yet" subtitle="Upload music and share the app to get started." />
+          ) : ranking.length === 0 ? (
+            <EmptyState title="No plays yet" subtitle="Rankings appear when listeners play tracks from this source." />
           ) : (
             <div className="space-y-3">
-              {stats.topSongs.map((s, i) => (
+              {ranking.map((s, i) => (
                 <div key={s.id} className="flex items-center gap-3">
                   <span className="w-5 text-right font-bold text-midgrey tabular-nums">{i + 1}</span>
                   <div className="min-w-0 flex-1">

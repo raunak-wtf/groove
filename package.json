@@ -27,6 +27,8 @@
     "cache:intros": "tsx scripts/cache-intros.ts",
     "typecheck": "tsc --noEmit",
     "db:mobile": "tsx scripts/mobile-sync.ts",
+    "db:youtube-plays": "tsx scripts/youtube-plays.ts",
+    "test:youtube-plays": "tsx scripts/check-youtube-plays.ts",
     "db:chat": "tsx scripts/chat.ts",
     "db:handles": "tsx scripts/chat-handles.ts",
     "test:handles": "tsx scripts/check-chat-handles.ts",

@@ -428,6 +428,17 @@ export const mobileTracks = pgTable("mobile_tracks", {
   likedAt: timestamp("liked_at", { withTimezone: true }),
 }, t => [primaryKey({ columns: [t.userId, t.videoId] })]);
 
+export const youtubePlays = pgTable("youtube_plays", {
+  userId: text("user_id").notNull(),
+  videoId: text("video_id").notNull(),
+  playedAt: timestamp("played_at", { withTimezone: true }).notNull(),
+}, t => [
+  primaryKey({ columns: [t.userId, t.videoId, t.playedAt] }),
+  foreignKey({ columns: [t.userId, t.videoId], foreignColumns: [mobileTracks.userId, mobileTracks.videoId] }).onDelete("cascade"),
+  index("youtube_plays_video_idx").on(t.videoId),
+  index("youtube_plays_time_idx").on(t.playedAt),
+]);
+
 export const mobilePlaylistTracks = pgTable("mobile_playlist_tracks", {
   playlistId: uuid("playlist_id").notNull().references(() => playlists.id, { onDelete: "cascade" }),
   userId: text("user_id").notNull(),
