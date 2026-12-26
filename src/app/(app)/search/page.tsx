@@ -1,4 +1,5 @@
 "use client";
+import {searched as recordSearch,tasteParams} from "@/lib/listening";
 
 import { useEffect, useRef, useState } from "react";
 import { Search as SearchIcon } from "lucide-react";
@@ -66,7 +67,8 @@ export default function SearchPage() {
             if (!controller.signal.aborted) setFinding(false);
           });
       }
-      api<Results>(`/api/search?q=${encodeURIComponent(query)}`, { signal: controller.signal })
+      recordSearch(query);
+      api<Results>(`/api/search?q=${encodeURIComponent(query)}&${tasteParams()}`, { signal: controller.signal })
         .then((r) => {
           if (controller.signal.aborted) return;
           setResults(r);
@@ -150,7 +152,7 @@ export default function SearchPage() {
               <h2 className="text-lg font-bold">Artists</h2>
               <Rail>
                 {results.artists.map((a) => (
-                  <ArtistCard key={a.id} artist={a} />
+                  <ArtistCard key={a.id} artist={a} onOpen={()=>recordSearch(q,undefined,a.id)} />
                 ))}
               </Rail>
             </section>
@@ -161,7 +163,7 @@ export default function SearchPage() {
             {songs.length > 0 ? (
               <div>
                 {songs.map((s, i) => (
-                  <SongRow key={s.id} song={s} queue={songs} index={i} />
+                  <SongRow key={s.id} onPlay={()=>recordSearch(q,s.id,s.primaryArtist.id)} song={s} queue={songs} index={i} />
                 ))}
               </div>
             ) : (

@@ -18,6 +18,7 @@ export function SongRow({
   queue,
   index,
   showPlays = true,
+  onPlay,
   onLike,
   compact = false,
   playlistId,
@@ -27,6 +28,7 @@ export function SongRow({
   queue?: SongDTO[];
   index?: number;
   showPlays?: boolean;
+  onPlay?: () => void;
   onLike?: (song: SongDTO) => void;
   compact?: boolean;
   playlistId?: string;
@@ -50,7 +52,7 @@ export function SongRow({
           className="flex flex-1 min-w-0 items-center gap-3 text-left"
           aria-label={(isPlayingThis ? "Pause " : "Play ") + song.title}
           disabled={!!player.jam}
-          onClick={() => (isCurrent ? player.toggle() : player.playSong(song, queue))}
+          onClick={() => { if (isCurrent) player.toggle(); else { onPlay?.(); player.playSong(song,queue); } }}
         >
           <Artwork fileId={song.coverFileId} alt="" rounded="rounded-xl" className="size-13 shrink-0" />
           <span className="min-w-0">

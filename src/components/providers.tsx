@@ -1,4 +1,5 @@
 "use client";
+import { listening,tasteParams } from "@/lib/listening";
 import { playbackUrl } from "@/lib/music-source";
 
 import {
@@ -213,6 +214,7 @@ export function PlayerProvider({ children, userId }: { children: ReactNode; user
   const [autoplay, setAutoplay] = useState(true);
 
   const jamRef = useRef<PlayerApi["jam"]>(null);
+  const [tasteSession] = useState(listening);
   const lastCountedRef = useRef<string | null>(null);
   const queueRef = useRef<SongDTO[]>([]);
   const stallCountRef = useRef(0);
@@ -653,7 +655,7 @@ export function PlayerProvider({ children, userId }: { children: ReactNode; user
     if (radio.current?.list === list) return radio.current.result;
     const ids = list.filter(s=>!s.id.startsWith("yt:")).slice(-100).map((s) => s.id);
     const params = new URLSearchParams({ limit: "10", exclude: ids.join(","), seed: ids.at(-1) ?? "" });
-    const result = fetch("/api/recommendations?" + params)
+    const result = fetch("/api/recommendations?" + params + "&" + tasteParams())
       .then(async (res) => {
         if (!res.ok) throw Error();
         const data = await res.json();
@@ -720,6 +722,7 @@ export function PlayerProvider({ children, userId }: { children: ReactNode; user
           body: JSON.stringify({ id: current.id, action: "skip" }),
         }).catch(() => {});
       if (!current || queue.length === 0) return;
+      if (!jamRef.current && (automatic || queue.length > 1 || autoplay)) tasteSession.finish(!automatic);
       const idx = queue.findIndex((s) => s.id === current.id);
       if (idx >= 0 && idx < queue.length - 1) {
         playSong(queue[idx + 1], queue);
@@ -990,6 +993,7 @@ export function PlayerProvider({ children, userId }: { children: ReactNode; user
     const a = ensureAudio();
     const onTime = () => {
       if (a !== audioRef.current) return;
+      tasteSession.tick(a);
       setPosition(a.currentTime);
       const left = a.duration - a.currentTime;
       const incoming = desk.prepared;
@@ -1020,6 +1024,8 @@ export function PlayerProvider({ children, userId }: { children: ReactNode; user
 
     const onEnd = () => {
       if (a !== audioRef.current) return;
+      tasteSession.finish(false);
+      lastCountedRef.current=null;
       if (activeId.current && !activeId.current.startsWith("yt:"))
         void fetch("/api/signals", {
           method: "POST",
@@ -1052,6 +1058,7 @@ export function PlayerProvider({ children, userId }: { children: ReactNode; user
       setBuffering(false);
       setVideoFallback(null);
       const id = activeId.current;
+      if (id && !jamRef.current) tasteSession.start(id,a);
       if (id && startupRef.current?.id === id) {
         startupMsRef.current = Math.round(performance.now() - startupRef.current.at);
         startupRef.current = null;

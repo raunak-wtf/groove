@@ -10,7 +10,7 @@ export default function Privacy() {
         ],
         [
           "Listening and discovery",
-          "Plays, timestamps, likes, follows, playlists, queue, playback position, search activity, preferences and device sync data support recommendations, history and playback across devices. Recent searches and downloads can stay on your device. Public profiles, shared playlists, Jams and Blends expose activity to their audiences.",
+          "Plays, timestamps, likes, follows, playlists, queue, playback position, search activity, preferences and device sync data support recommendations, history and playback across devices. Groove saves search terms, result clicks, skips, repeat plays, completion and time-of-day patterns to personalize music. Recent searches and downloads can also stay on your device. Public profiles, shared playlists, Jams and Blends expose activity to their audiences.",
         ],
         [
           "Search and outside services",

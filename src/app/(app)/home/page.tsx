@@ -1,4 +1,5 @@
 "use client";
+import {tasteParams} from "@/lib/listening";
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -55,7 +56,7 @@ export default function HomePage() {
       controller.abort();
       setError("Loading took too long. Please try again.");
     }, 15000);
-    api<HomeData>("/api/home?hour=" + new Date().getHours(), { signal: controller.signal })
+    api<HomeData>("/api/home?" + tasteParams(), { signal: controller.signal })
       .then((data) => {
         if (!controller.signal.aborted) {
           if (!data?.trending) throw new Error("Couldn’t load songs.");

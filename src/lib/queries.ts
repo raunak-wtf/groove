@@ -636,8 +636,8 @@ export async function searchAll(q: string, currentUserId?: string | null) {
         .select({ id: songs.id, score: sql<number>`(${titleScore})` })
         .from(songs)
         .where(and(...terms.map(matchesSomewhere)))
-        .orderBy(desc(sql`(${titleScore})`), desc(songs.plays))
-        .limit(25);
+        .orderBy(desc(sql`(lower(${songs.title}) = lower(${q}))`), desc(sql`(${titleScore})`), desc(songs.plays))
+        .limit(150);
       if (rows.length > 0) return rows;
       if(q.trim().length>=4){
         const fuzzy=await db.$client<{id:string;score:number}[]>`

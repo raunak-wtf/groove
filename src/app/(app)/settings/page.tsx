@@ -28,6 +28,7 @@ type ScrobbleState = {
   lastfm: ScrobbleStatus & { configured: boolean };
 };
 export default function Settings() {
+  const [genres,setGenres]=useState<string>();
   const [linking, setLinking] = useState(false);
   const [account, setAccount] = useState<Account>(),
     [devices, setDevices] = useState<Device[]>([]),
@@ -76,6 +77,18 @@ export default function Settings() {
       <LegalLinks />
       <h1 className="title">Settings</h1>
       {data?.user && <ProfileSettings key={data.user.id} />}
+      <section className="surface space-y-3">
+        <h2 className="text-xl font-bold">Music taste</h2>
+        <p>Pick up to five favourite genres to guide discovery during your first five plays.</p>
+        {genres === undefined ? <button className="chip" onClick={()=>void api<{genres:string[]}>("/api/taste/preferences").then(r=>setGenres(r.genres.join(", "))).catch(()=>toast("Couldn’t load genres","error"))}>Choose genres</button> :
+        <form className="flex gap-2" onSubmit={e=>{
+          e.preventDefault();
+          void act(async()=>{await api("/api/taste/preferences",{method:"POST",body:JSON.stringify({genres:genres.split(",").map(g=>g.trim()).filter(Boolean)})});setGenres(undefined)},"Music taste saved");
+        }}>
+          <input className="field" value={genres} onChange={e=>setGenres(e.target.value)} placeholder="Pop, Indie, Hip Hop" aria-label="Genres separated by commas" />
+          <button className="chip">Save</button>
+        </form>}
+      </section>
       <SoundControls />
       <section className="surface space-y-4">
         <h2 className="text-xl font-bold">Scrobbling</h2>

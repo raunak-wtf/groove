@@ -7,9 +7,10 @@ import { prefetchArtist } from "@/lib/song-cache";
 import type { ArtistDTO } from "@/lib/types";
 
 /** Circular artist card for rails. */
-export function ArtistCard({ artist }: { artist: ArtistDTO }) {
+export function ArtistCard({ artist,onOpen }: { artist: ArtistDTO; onOpen?:()=>void }) {
   return (
     <Link
+      onClick={onOpen}
       href={`/artists/${artist.id}`}
       onMouseEnter={() => prefetchArtist(artist.id)}
       onTouchStart={() => prefetchArtist(artist.id)}

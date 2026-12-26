@@ -1,3 +1,5 @@
+import { candidatesFor,tasteData } from "./taste-data";
+import { rankTaste } from "./taste-rank";
 import { signals } from "./signals";
 import { readFile } from "node:fs/promises";
 import { lyricTerms, rankMusic, type Features } from "./music-rank";
@@ -241,13 +243,15 @@ export function featuresFor(candidates:SongDTO[]):Promise<Features>{
   return value;
 }
 
-export async function recommendSongs(userId:string,limit:number,excludeIds:string[],seed?:string){
-  const [{createdAt,country,profile},candidates]=await Promise.all([
-    getUserWithProfile(userId),listSongsShared({sort:"popular",limit:400})
+export async function recommendSongs(userId:string,limit:number,excludeIds:string[],seed?:string,params=new URLSearchParams()){
+  const [{createdAt,country,profile},data]=await Promise.all([
+    getUserWithProfile(userId),tasteData(userId,params,seed).catch(()=>null)
   ]);
+  const candidates=data?await candidatesFor(profile,data,seed):await listSongsShared({sort:"popular",limit:300});
   const [flagged,features,feedback]=await Promise.all([attachUserFlags(userId,candidates),featuresFor(candidates),signals(userId)]);
   const ob=onboardingState(createdAt,profile,country);
   const seeds=flagged.filter(s=>s.id===seed);
+  if(data)return {songs:rankTaste(flagged.filter(s=>s.id!==seed&&!excludeIds.includes(s.id)),{...profile,feedback},data,"queue",limit,seeds[0],features),profile};
   return {songs:rankMusic(flagged,{...profile,feedback},ob,features,limit,seed?[...excludeIds,seed]:excludeIds,seeds),profile};
 }
 
