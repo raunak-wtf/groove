@@ -42,3 +42,7 @@ Revision 5 supports builds 52 through 57. Chrome Custom Tabs and the refreshed e
 ## Profile and Taste Maker on build 59
 
 Revision 6 keeps the current layout for builds 52 through 59. The profile editor and Taste Maker require the v0.42.0 APK and updated backend. Run `npm run db:taste` before deploying.
+
+## Chat usernames on build 60
+
+Revision 7 extends the current layout to build 60. Four-character username editing requires v0.42.1 and the updated backend. Automatic usernames work on older clients once the database migration is applied.
