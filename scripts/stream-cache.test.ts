@@ -167,3 +167,60 @@ test("completed audio persists a restart prefix without extra storage requests",
   assert.equal(cacheAudioStart(id, "image/jpeg", bytes), undefined);
   assert.equal(cacheAudioStart("../invalid", "audio/mpeg", bytes), undefined);
 });
+
+test("a stalled audio origin recovers once for all listeners at the exact next byte", { timeout: 12000 }, async (t) => {
+  const id = crypto.randomUUID();
+  const data = Buffer.alloc(252000);
+  for (let i = 0; i < data.length; i++) data[i] = i % 197;
+  let stopped = false;
+  const ranges: string[] = [];
+  const split = 98271;
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    const range = new Headers(init.headers).get("range")!;
+    ranges.push(range);
+    const start = range === "bytes=0-" ? 0 : split;
+    const body = start ? data.subarray(start) : new ReadableStream({
+      start(controller) { controller.enqueue(data.subarray(0, split)); },
+      cancel() { stopped = true; },
+    });
+    return new Response(body, {
+      status: 206,
+      headers: { "content-type": "audio/mpeg", "content-range": `bytes ${start}-${data.length - 1}/${data.length}` },
+    });
+  });
+  const first = await read(id, "bytes=0-");
+  const second = await read(id, "bytes=0-");
+  const cancelled = await read(id, null);
+  await cancelled.body!.cancel();
+  assert.equal(second.headers.get("x-groove-cache"), "shared");
+  for (const listener of [first, second]) assert.deepEqual(Buffer.from(await listener.arrayBuffer()), data);
+  assert.equal(stopped, true);
+  assert.deepEqual(ranges, ["bytes=0-", "bytes=98271-"]);
+  assert.equal((await read(id, "bytes=0-10")).headers.get("x-groove-cache"), "hit");
+});
+
+test("a broken or changed continuation is never replayed or cached", async (t) => {
+  const data = Buffer.alloc(98000, 7);
+  for (const problem of ["full", "offset", "changed", "short"]) {
+    const id = crypto.randomUUID();
+    let calls = 0;
+    const stub = t.mock.method(globalThis, "fetch", async () => {
+      calls++;
+      const headers = { "content-type": "audio/mpeg", "etag": '"v1"', "content-range": "bytes 0-97999/98000" };
+      if (calls === 1) return new Response(data.subarray(0, 34567), { status: 206, headers });
+      if (problem === "full") return new Response(data, { status: 200, headers });
+      headers["content-range"] = problem === "offset" ? "bytes 34566-97999/98000" : "bytes 34567-97999/98000";
+      if (problem === "changed") headers.etag = '"v2"';
+      return new Response(data.subarray(34567, problem === "short" ? 35000 : data.length), { status: 206, headers });
+    });
+    await assert.rejects((await read(id, "bytes=0-")).arrayBuffer());
+    assert.equal(calls, 2);
+    stub.mock.mockImplementation(async () => new Response(data, {
+      headers: { "content-type": "audio/mpeg", "content-length": String(data.length) },
+    }));
+    const fresh = await read(id, null);
+    assert.equal(fresh.headers.get("x-groove-cache"), "miss");
+    assert.deepEqual(Buffer.from(await fresh.arrayBuffer()), data);
+    stub.mock.restore();
+  }
+});

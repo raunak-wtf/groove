@@ -1,5 +1,6 @@
 import { cacheAudioStart, prefixBytes as PREFIX, readIntro, removeIntro } from "./intro-cache";
 import { readStoredFile } from "./storage";
+import { setTimeout as schedule } from "node:timers";
 
 // Per-process cache for immutable media. A short prefix can outlive the full
 // recording, and every listener reads independently from the same fill.
@@ -66,6 +67,31 @@ function fill(key: string, entry: Entry, offset: number, upstream: Promise<Respo
     for (const fn of waiting) fn();
     waiting.clear();
   };
+  // Only repair complete, immutable recordings. Never append a full response
+  // or a range with a different offset to audio already handed to a listener.
+  const repairable = !key.endsWith(":head") && data.length === total &&
+    total >= 65536 && entry.type.startsWith("audio/");
+  async function consume(body: ReadableStream<Uint8Array>, watch: boolean) {
+    const reader = body.getReader();
+    // Leave time for a replacement range before Android's 10s socket timeout.
+    const watchdog = watch ? schedule(() => { void reader.cancel().catch(() => {}); }, 5500) : null;
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (!value.byteLength) continue;
+        watchdog?.refresh();
+        data.set(value, available);
+        available += value.length;
+        wake();
+      }
+      if (available !== data.length) throw Error("Incomplete media");
+    } finally {
+      if (watchdog) clearTimeout(watchdog);
+      if (available < data.length) void reader.cancel().catch(() => {});
+      reader.releaseLock();
+    }
+  }
   async function pump() {
     try {
       const res = await upstream;
@@ -78,15 +104,25 @@ function fill(key: string, entry: Entry, offset: number, upstream: Promise<Respo
         await res.body?.cancel();
         throw Error("Unexpected stream range");
       }
-      const reader = res.body.getReader();
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        data.set(value, available);
-        available += value.length;
-        wake();
+      try {
+        await consume(res.body, repairable);
+      } catch (error) {
+        if (!repairable || available === 0 || available >= total || error instanceof RangeError) throw error;
+        // One retry per fill, shared by all listeners. The same memory reservation
+        // and per-reader cursors stay in place during recovery.
+        const tail = await readStoredFile(key, `bytes=${available}-`, AbortSignal.timeout(90000));
+        const tag = res.headers.get("etag");
+        const length = tail.headers.get("content-length");
+        if (!tail.body || tail.status !== 206 ||
+            tail.headers.get("content-range") !== `bytes ${available}-${total - 1}/${total}` ||
+            (length !== null && Number(length) !== total - available) ||
+            (tag && tag !== tail.headers.get("etag")) ||
+            tail.headers.get("content-type")?.split(";")[0] !== entry.type.split(";")[0]) {
+          await tail.body?.cancel();
+          throw Error("Invalid audio continuation");
+        }
+        await consume(tail.body, true);
       }
-      if (available !== data.length) throw Error("Incomplete media");
     } catch {
       failure = true;
       if (offset) {

@@ -16,6 +16,12 @@ The server uses Node fetch connection pooling. The in-process cache holds up to 
 
 Inspect the X-Groove-Cache response header for `miss`, `prefix`, `shared`, or `hit`. Direct passthrough may omit it. A `prefix` response serves the cached intro immediately while requesting the remaining bytes from storage. A slow continuation can still cause buffering. A fully cold request depends on Dropin.
 
+### Interrupted playback
+
+Android streams use `?grooveOffset=<byte>` with identity encoding. A 200 response with an exact `X-Groove-Range` is expected for this path. The web benchmark checks standard 206 ranges separately. Test both against deployed proxies, including a cold track. For an interrupted full audio cache fill of at least 64 KiB, the web server makes one shared range retry after a partial transfer drops or stops progressing for 5.5 seconds. It rejects incorrect byte spans, content types, lengths or changed ETags and discards failed fills. Uncached passthroughs remain the player's responsibility.
+
+For Android playback tests, switch between Wi-Fi and mobile data during a stream, start a large download and send chat attachments. Check that playback resumes at the same position, that a manual offline switch is immediate, and that paused playback restores transfer speed. A transient loss of network validation gets a 15-second grace period during playback. The app slows background transfers below eight seconds of playable audio and restores the normal playing rate at sixteen seconds.
+
 ## Verification
 
 - `npm run test:media` uses mock storage to test concurrent readers, cancellation, malformed requests, truncated responses and range correctness.
