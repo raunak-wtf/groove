@@ -49,3 +49,18 @@ test("APK redirect and signed layout agree with the published Android build", as
     `https://github.com/raunak-wtf/groove/releases/download/v${versionName}/Groove-${versionName}.apk`);
   assert.ok(layout.minBuild <= versionCode && versionCode <= layout.maxBuild);
 });
+
+test("release signature authenticates the exact updater fields independently of UI rollout", async () => {
+  const key = createPublicKey({
+    key: Buffer.from(readFileSync("config/android-release.pub", "utf8"), "base64"),
+    type: "spki", format: "der",
+  });
+  for (const build of [50, 61, 63]) {
+    const m = await (await GET(new Request("https://example.org/api/app/latest?build=" + build))).json();
+    const message = ["groove-release-v1", "com.groove.music", m.versionCode, m.versionName, m.apk, m.sha256, m.sizeBytes];
+    const signature = Buffer.from(m.releaseSignature, "base64");
+    assert.ok(verify("sha256", Buffer.from(message.join("\n")), key, signature));
+    message[5] = "0".repeat(64);
+    assert.equal(verify("sha256", Buffer.from(message.join("\n")), key, signature), false);
+  }
+});

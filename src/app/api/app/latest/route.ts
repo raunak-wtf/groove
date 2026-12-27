@@ -2,18 +2,7 @@ import createUi from "../../../../../config/android-ota-51.json";
 import legacyUi from "../../../../../config/android-ota-50.json";
 import uiUpdate from "../../../../../config/android-ota.json";
 
-// Served release manifest for the in-app updater. The APK binary lives in the
-// GitHub release (see src/app/api/app/latest/apk/route.ts for the redirect),
-// so the web deploy never carries a 34 MB file. Bump all five fields together
-// on each release: tag the release v<versionName>, upload the APK there, then
-// update both this manifest and the redirect target.
-const LATEST = {
-  versionCode: 61,
-  versionName: "0.42.2",
-  apk: "/api/app/latest/apk",
-  sha256: "19ecb672c7c3f5c8838f21e8745d474efde7f28f379609e3d93494065285dd6f",
-  sizeBytes: 25480878,
-};
+import LATEST from "../../../../../config/android-release.json";
 
 export async function GET(request: Request) {
   // v0.39.0 has a strict decoder and never sends a build number.

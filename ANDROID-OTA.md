@@ -50,3 +50,16 @@ Revision 7 extends the current layout to build 60. Four-character username editi
 ## Playback stability on build 61
 
 Revision 8 keeps the existing layout for builds 52 through 61. The playback priority and recovery changes require the v0.42.2 APK.
+
+## Signed APK updates from build 63
+
+The Android client checks the signed release manifest separately from the signed UI. The web deployment only needs the public keys and the signed JSON files. Deploy this support with the signed v0.42.2 baseline first. Clients with build 63 or later reject unsigned APK metadata.
+
+Follow the Android repository's RELEASE.md to prepare both Google certificates and verify real-device upgrades. When ready to promote a release, run the following in the web repository on the signing workstation, with the Android repository checked out under `groove-android`. Substitute the tested build number and version.
+
+```sh
+node scripts/android-release.mjs sign groove-android/Groove-0.42.4.apk 63 0.42.4
+npm run release:check
+```
+
+The signer checks the APK with Build Tools 37.0.0, then signs the exact package, version, download path, hash and size using the workstation's private manifest key. The GitHub redirect uses the same version name. Increase the UI revision and maxBuild in `config/android-ui.json`, run `npm run ota:sign`, test the updater and run the production build. Verify the published GitHub asset byte-for-byte before deploying the new signed JSON. Never copy signing credentials into deployment settings.
