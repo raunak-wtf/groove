@@ -63,3 +63,9 @@ npm run release:check
 ```
 
 The signer checks the APK with Build Tools 37.0.0, then signs the exact package, version, download path, hash and size using the workstation's private manifest key. The GitHub redirect uses the same version name. Increase the UI revision and maxBuild in `config/android-ui.json`, run `npm run ota:sign`, test the updater and run the production build. Verify the published GitHub asset byte-for-byte before deploying the new signed JSON. Never copy signing credentials into deployment settings.
+
+## Playback stability on build 65
+
+Revision 9 keeps the current layout for builds 52 through 65. Groove v0.42.6 adds adaptive buffering, a playback report in Settings and signed APK metadata verification. The APK is hosted on the Groove v0.42.6 GitHub release. The Android source is tagged v0.42.6 in groove-kotlin.
+
+This is the first public release with the rotated certificate for Android 13 and later. Follow the [Android release checklist](https://github.com/raunak-wtf/groove-kotlin/blob/v0.42.6/RELEASE.md) for Google sign-in, Firebase and game links. Keep the original certificate registered for older devices.

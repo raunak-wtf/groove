@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "revision": 8,
+  "revision": 9,
   "minBuild": 52,
-  "maxBuild": 61,
+  "maxBuild": 65,
   "rollout": 100,
   "ui": {
     "quickCreate": ["blend", "jam", "playlist", "games"],

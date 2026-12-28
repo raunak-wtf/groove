@@ -1,8 +1,8 @@
 {
-  "versionCode": 61,
-  "versionName": "0.42.2",
+  "versionCode": 65,
+  "versionName": "0.42.6",
   "apk": "/api/app/latest/apk",
-  "sha256": "19ecb672c7c3f5c8838f21e8745d474efde7f28f379609e3d93494065285dd6f",
-  "sizeBytes": 25480878,
-  "releaseSignature": "MEUCIHcBEP3AQssqImULdSnDB7oCh8sDybBJ5MiKKtjBuBahAiEAgplEZDXbxgrWicRR8IiLRNQ96W61ImLd7/GgrH4mjbU="
+  "sha256": "3842ffe175daec98dc783620073f868587649d687a3331b143fa745019773f16",
+  "sizeBytes": 25501358,
+  "releaseSignature": "MEUCIGGNhDL6PiOH+pUAzk25aI/YklsxEV184w16yszra45sAiEAu/gp5fF9KaIO4uBjcqZnZfq7SmrBQGvNm/S7mj2k0NY="
 }
