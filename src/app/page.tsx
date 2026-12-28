@@ -1,6 +1,7 @@
 "use client";
 
 import { LegalLinks } from "@/components/legal-links";
+import { AndroidDownloads } from "@/components/android-downloads";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
@@ -64,9 +65,7 @@ export default function LandingPage() {
       </div>
 
       <footer>
-        <a href="/api/app/latest/apk" className="font-semibold text-cream underline underline-offset-4">
-          Download Groove for Android
-        </a>
+        <AndroidDownloads />
         <LegalLinks />
       </footer>
     </main>

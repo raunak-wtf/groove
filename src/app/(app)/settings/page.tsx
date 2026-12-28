@@ -1,6 +1,7 @@
 "use client";
 import { ProfileSettings } from "@/components/profile-settings";
 import { LegalLinks } from "@/components/legal-links";
+import { AndroidDownloads } from "@/components/android-downloads";
 import { useState, useEffect } from "react";
 import { api } from "@/lib/client";
 import { authClient, useSession } from "@/lib/auth-client";
@@ -472,6 +473,10 @@ export default function Settings() {
             </form>
           </details>
         )}
+      </section>
+      <section className="surface space-y-3">
+        <h2 className="text-xl font-bold">Android app</h2>
+        <AndroidDownloads />
       </section>
       {!!account?.hidden?.length && (
         <section className="surface space-y-3">
