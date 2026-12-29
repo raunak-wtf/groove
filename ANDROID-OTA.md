@@ -69,3 +69,7 @@ The signer checks the APK with Build Tools 37.0.0, then signs the exact package,
 Revision 9 keeps the current layout for builds 52 through 65. Groove v0.42.6 adds adaptive buffering, a playback report in Settings and signed APK metadata verification. The APK is hosted on the Groove v0.42.6 GitHub release. The Android source is tagged v0.42.6 in groove-kotlin.
 
 This is the first public release with the rotated certificate for Android 13 and later. Follow the [Android release checklist](https://github.com/raunak-wtf/groove-kotlin/blob/v0.42.6/RELEASE.md) for Google sign-in, Firebase and game links. Keep the original certificate registered for older devices.
+
+## Streaming recovery on build 66
+
+Revision 10 keeps the same layout for builds 52 through 66. Groove v0.42.7 retries temporary streaming failures, clears rejected audio links and keeps the recording and format consistent across seeks. These fixes require the APK update. The website and in-app updater both use the single signed APK on the Groove v0.42.7 GitHub release. The Android source is tagged v0.42.7 in groove-kotlin.
