@@ -73,3 +73,7 @@ This is the first public release with the rotated certificate for Android 13 and
 ## Streaming recovery on build 66
 
 Revision 10 keeps the same layout for builds 52 through 66. Groove v0.42.7 retries temporary streaming failures, clears rejected audio links and keeps the recording and format consistent across seeks. These fixes require the APK update. The website and in-app updater both use the single signed APK on the Groove v0.42.7 GitHub release. The Android source is tagged v0.42.7 in groove-kotlin.
+
+## Playback and startup stability on build 67
+
+Revision 11 keeps the same layout for builds 52 through 67. Groove v0.42.8 reduces repeated autoplay requests and improves startup, download recovery and chat stability. The website and in-app updater share the single signed APK from the Groove v0.42.8 GitHub release. The Android source is tagged v0.42.8 in groove-kotlin.
